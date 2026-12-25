@@ -194,8 +194,8 @@ local function refreshHero()
         work.main:SetLabel("Choose services")
         work.go = function() UI.Show("services") end
     elseif not place then
-        work.title:SetText(open and "Open, no posting here" or "You are closed")
-        work.line:SetText(O.NOWHERE)
+        work.title:SetText(open and "No posting here" or "You are closed")
+        work.line:SetText((O.Nowhere()))
         work.main:SetLabel(open and "Post offer" or "Open for work")
         work.go = open and O.Advertise or function() O.SetOpen(true) end
     elseif not open then

@@ -1,5 +1,8 @@
 # Handyman changelog
 
+## 0.14.1 - 2026-12-25
+- Fixed: outside a city, posting did nothing and still started the three-minute wait. Trade and Services only work in capital cities, and Handyman now says so on the button, in the channel menu and on `/handy post`. It changes by itself when you enter a city.
+
 ## 0.14.0 - 2026-12-25
 - My services has a refresh button that reads your recipes again. It opens the profession for a moment. Your switches and prices stay.
 - A recipe you learn shows up in My services right away, without opening the profession.

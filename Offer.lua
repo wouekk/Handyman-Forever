@@ -199,7 +199,9 @@ local function kindOf(id, name)
     if zone == TRADE or low == "trade" or low:find("^trade %-") then return "trade" end
 end
 
--- Every public channel I'm in: { id, name, kind }. Only those with a kind take adverts.
+-- Every public channel I'm in: { id, name, kind, away }. Only those with a kind take
+-- adverts. away: outside a city Trade and Services stay on the list, but the game
+-- marks them as disabled and drops every line sent there without a word.
 function O.Places()
     local out, list = {}, { E.Call(GetChannelList) }
     services = false
@@ -208,7 +210,11 @@ function O.Places()
         if id and name and not hiddenChannel(name) then
             local kind = kindOf(id, name)
             if kind == "services" then services = true end
-            out[#out + 1] = { id = id, kind = kind, name = kind == "services" and "Services" or (name:gsub(" %- .*$", "")) }
+            local away = E.Plain(list[i + 2]) == true
+            if not away and E.Plain(E.Call(C_ChatInfo and C_ChatInfo.IsChannelRegional, id)) then
+                away = E.Plain(E.Call(C_ChatInfo.IsRegionalServiceAvailable)) == false
+            end
+            out[#out + 1] = { id = id, kind = kind, away = away, name = kind == "services" and "Services" or (name:gsub(" %- .*$", "")) }
         end
     end
     return out
@@ -220,7 +226,7 @@ function O.InPlace(p) return p.kind ~= nil and E.P.adSkip[p.kind] ~= true end
 function O.Queue()
     local out = {}
     for _, p in ipairs(O.Places()) do
-        if O.InPlace(p) and (#S.Offered() == 0 or O.Text(true, p) ~= "") then out[#out + 1] = p end
+        if O.InPlace(p) and not p.away and (#S.Offered() == 0 or O.Text(true, p) ~= "") then out[#out + 1] = p end
     end
     return out
 end
@@ -248,12 +254,24 @@ function O.Label()
     return p and n > 1 and "Post in " .. p.name or "Post offer"
 end
 
-O.NOWHERE = "Offers are only allowed in Trade chat. Go to a city, and tick Trade here."
+-- Why there is no channel to post in, and whether that is only because of where I
+-- am: ticked channels are there, but the game has them switched off here
+function O.Nowhere()
+    local names = {}
+    for _, p in ipairs(O.Places()) do if O.InPlace(p) and p.away then names[#names + 1] = p.name end end
+    if #names == 0 then return "Offers are only allowed in Trade chat. Go to a city, and tick Trade here.", false end
+    return table.concat(names, " and ") .. (#names > 1 and " don't work here. They need" or " doesn't work here. It needs")
+        .. " a capital city, and this changes by itself when you enter one.", true
+end
 
 -- Called from a click only. p: a channel from O.Queue()
 function O.Post(p)
     if #S.Offered() == 0 then E.Print("Switch on at least one service first.") return end
-    if not p then E.Print(O.NOWHERE) return end
+    -- the channel as it is now, not as it was when the button was drawn
+    local now
+    for _, q in ipairs(O.Queue()) do if p and q.id == p.id then now = q end end
+    p = now
+    if not p then E.Print((O.Nowhere())) return end
     if wait(p) > 0 then E.Print("You can post in %s again in %d seconds.", p.name, wait(p)) return end
     -- should the game refuse the recipe link, the plain line goes instead
     if not E.Say(O.Text(false, p), "CHANNEL", p.id) and not E.Say(O.Text(true, p), "CHANNEL", p.id) then return end
@@ -295,8 +313,8 @@ end
 function O.PlaceMenu()
     local out, list = {}, O.Places()
     for i, p in ipairs(list) do
-        out[i] = { label = p.name, on = O.InPlace(p), dead = not p.kind, note = not p.kind and "No offers" or nil,
-            tip = not p.kind and "Blizzard only allows offers in Trade chat, and in the services channel where there is one."
+        out[i] = { label = p.name, on = O.InPlace(p), dead = not p.kind, note = not p.kind and "No offers" or p.away and "Not here" or nil,
+            tip = p.kind and p.away and "Only works in a capital city. You can tick it now for later." or not p.kind and "Blizzard only allows offers in Trade chat, and in the services channel where there is one."
                 or p.kind == "services" and "For portals, food, summons and lockpicking."
                 or services and "For professions. Portals and other class services go to Services." or nil,
             click = function()
@@ -333,8 +351,9 @@ local function build()
     T.Tip(bar.ad, function(_, t)
         local p = O.Place()
         t:AddLine(p and "Posts this in " .. p.name or "No channel to post in")
-        t:AddLine(p and O.Text(false, p) or O.NOWHERE, 1, 1, 1, true)
+        t:AddLine(p and O.Text(false, p) or (O.Nowhere()), 1, 1, 1, true)
     end)
+    bar.ad:SetMotionScriptsWhileDisabled(true)
     bar.open = T.Button(bar, "", 100, 28, function() E.UI.Toggle() end, "plain")
     bar.open:SetPoint("LEFT", bar.ad, "RIGHT", 6, 0)
     bar.close = T.IconButton(bar, "close", 22, function()
@@ -357,8 +376,9 @@ function O.RefreshBar()
         return
     end
     if not bar then build() end
-    local ready = O.Wait() == 0
-    bar.ad:SetLabel(ready and O.Label() or ("Again in " .. O.Clock()))
+    local place = O.Place()
+    local ready = place ~= nil and O.Wait() == 0
+    bar.ad:SetLabel(not place and (select(2, O.Nowhere()) and "Only in a city" or "No channel") or ready and O.Label() or "Again in " .. O.Clock())
     if bar.ad.ready ~= ready then
         bar.ad.ready = ready
         bar.ad:SetKind(ready and "gold" or "plain")
