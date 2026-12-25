@@ -11,6 +11,12 @@
 --              B my bid (0 = taken back)      R stars, Z no stars for me (Stars.lua)
 --  Whispered:  A I want your service   W you won my job   Y on my way
 --              N sorry, no            F finished
+--
+--  A request can name several things of one service (0.10.0). One bid is one
+--  price for all of them. Older versions know one recipe per request, so to them
+--  it goes out without a recipe and with the names in its words; the list itself
+--  is in a field they don't read. Nobody asks an older version for several
+--  things at its list price: the "2" at the end of an offer says who can take it.
 -------------------------------------------------------------------------------
 local _, ns = ...
 local E = ns.E
@@ -22,6 +28,7 @@ E.Market = M
 M.offers = {}          -- [key] = { key, addr, name, class, map, till, list = { [code] = { price, rank, items = { [recipe or 0] = price } } } }
 M.jobs = {}            -- [owner key] = { id, key, addr, name, class, map, code, recipe, price, text, at, till, bids = { [key] = bid } }
 M.chat = {}            -- [key/code]: sellers seen in public chat
+M.MAX_WANTS = 6        -- things in one request
 M.JOB_TIME = 1800      -- how long a posted job stands
 M.CHAT_TIME = 600
 local early = {}         -- [owner/bidder] = a bid heard before its job was: { from, fields, at }
@@ -80,22 +87,50 @@ local function offerTexts()
         local part, text = 1, head(1)
         for _, it in ipairs(S.OnList(s.code)) do
             local v = pack36(it.id) .. (it.price ~= base and "-" .. pack36(it.price) or "") .. "."
-            if #text + #v > N.MAX then
-                out[#out + 1] = { key = "O" .. s.code .. part, text = text }
+            if #text + #v + 2 > N.MAX then
+                out[#out + 1] = { key = "O" .. s.code .. part, text = text .. "~2" }
                 part = part + 1
                 if part > MAX_PARTS then text = nil break end
                 text = head(part)
             end
             text = text .. v
         end
-        if text then out[#out + 1] = { key = "O" .. s.code .. part, text = text } end
+        if text then out[#out + 1] = { key = "O" .. s.code .. part, text = text .. "~2" } end
     end
     return out
 end
 
+-- What a request asks for by name: { id ... }, empty when only its words say it
+function M.Wants(job) return job.recipes or job.recipe > 0 and { job.recipe } or {} end
+
+local function packIds(ids)
+    local out = {}
+    for i, id in ipairs(ids) do out[i] = pack36(id) end
+    return table.concat(out, ".")
+end
+-- Two or more different ids, or nil
+local function readIds(text)
+    local out, have = {}, {}
+    for v in (text or ""):gmatch("%w+") do
+        local id = int36(v, 9999999)
+        if id and id > 0 and not have[id] and #out < M.MAX_WANTS then have[id] = true; out[#out + 1] = id end
+    end
+    return #out > 1 and out or nil
+end
+
 local function jobText()
     local j = E.char.job
-    return j and not j.demo and N.Pack("Q", j.id, j.code, j.recipe, j.price, myClass(), myMap(), math.max(1, j.till - time()), N.Word(j.text, 120))
+    if not j or j.demo then return nil end
+    local function whole(text, ...)
+        return N.Pack("Q", j.id, j.code, j.recipe, j.price, myClass(), myMap(), math.max(1, j.till - time()), text, ...)
+    end
+    local note = N.Word(j.text, 120)
+    if not j.recipes then return whole(note) end
+    -- names for older versions, then my words, then the list and where my words start
+    local ids = packIds(j.recipes)
+    local room = N.MAX - #whole(note, ids, 999) - 2
+    local names = N.Word(S.Labels(j.code, j.recipes), math.max(0, room)) .. ", "
+    return whole(names .. note, ids, #names)
 end
 
 local function bidText(owner, b) return N.Pack("B", owner, b.id, b.price, myClass(), b.rank or 0) end
@@ -197,6 +232,7 @@ N.On("O", function(from, f)
     end
     if next(o.items) then d.list[code] = o end
     d.addr, d.class, d.map, d.till = from.addr, class(f[3]), map, GetTime() + gap * 2.5
+    d.several = f[11] == "2"
     if next(d.list) then M.offers[from.key] = d end
     changed()
 end)
@@ -373,8 +409,11 @@ function M.Ask(row, note)
         changed()
         return
     end
-    if not d.demo then N.Send(N.Pack("A", row.code, row.recipe, myClass(), note), d.addr) end
-    addOrder(d, row.code, row.price, row.recipe > 0 and S.Label(row.code, row.recipe) or note ~= "" and note or nil)
+    if not d.demo then
+        N.Send(row.recipes and N.Pack("A", row.code, 0, myClass(), note, packIds(row.recipes)) or N.Pack("A", row.code, row.recipe, myClass(), note), d.addr)
+    end
+    local wants = M.Wants(row)
+    addOrder(d, row.code, row.price, #wants > 0 and S.Labels(row.code, wants) or note ~= "" and note or nil)
     if d.demo then E.Test.Asked(d) end
 end
 
@@ -392,27 +431,29 @@ function M.Finish(o)
 end
 
 -- A new customer from the market goes where all customers go: Work, and the popup
-local function lead(from, code, recipe, price, cls, text, won)
+local function lead(from, code, recipe, price, cls, text, won, recipes)
     local guess
-    if recipe > 0 then guess = S.Label(code, recipe) else guess, recipe = S.Guess(code, text) end
+    if recipes then guess, recipe = S.Labels(code, recipes), nil elseif recipe > 0 then guess = S.Label(code, recipe) else guess, recipe = S.Guess(code, text) end
     E.Reader.FromMarket({
         id = from.key .. "/" .. code, key = from.key, addr = from.addr, name = from.name, class = cls, code = code, text = text,
-        price = price, won = won, market = true, at = time(), guess = guess, recipe = recipe, demo = from.demo,
+        price = price, won = won, market = true, at = time(), guess = guess, recipe = recipe, recipes = recipes, demo = from.demo,
     })
 end
 
 N.On("A", function(from, f, private)
     local recipe = N.Int(f[3], 0, 9999999)
     if not private or not recipe or not known(f[2]) then return end
-    if not (E.char.open and S.IsOn(f[2], recipe)) then N.Send("N", from.addr) return end
-    lead(from, f[2], recipe, S.Price(f[2], recipe), class(f[4]), E.Clean(f[5], 100))       -- my price of this moment
+    local ask = { code = f[2], recipe = recipe, recipes = readIds(f[6]) }
+    if not ask.recipes and recipe == 0 and not S.IsOn(f[2], 0) then N.Send("N", from.addr) return end
+    if not (E.char.open and M.OnOffer(ask)) then N.Send("N", from.addr) return end
+    lead(from, f[2], recipe, M.MyPrice(ask), class(f[4]), E.Clean(f[5], 100), nil, ask.recipes)       -- my price of this moment
 end)
 
 N.On("Y", function(from, f, private)
     local o = private and order(from.key)
     if not o or o.state == "taken" then return end
     o.state, o.price = "taken", N.Int(f[2], 0, E.MAX_PRICE) or o.price
-    E.Bar.Note(o.name .. " takes your job", "They whisper you now. Pay them in the trade window.", o.code)
+    E.Bar.Note(o.name .. " takes your request", "They whisper you now. Pay them in the trade window.", o.code)
     changed()
 end)
 
@@ -440,10 +481,12 @@ function M.MyJob()
     return j
 end
 
--- recipe: a spell id, or 0 when the words say it
-function M.Post(code, recipe, text, price)
+-- wants: spell ids, or none when the words say it (one id as a number will do)
+function M.Post(code, wants, text, price)
+    if type(wants) == "number" then wants = wants > 0 and { wants } or {} end
+    local recipe, recipes = #wants == 1 and wants[1] or 0, #wants > 1 and wants or nil
     text = E.Clean(text, 120)
-    E.char.job = { id = time() % 1000000, code = code, recipe = recipe, text = text, price = price, at = time(), till = time() + M.JOB_TIME,
+    E.char.job = { id = time() % 1000000, code = code, recipe = recipe, recipes = recipes, text = text, price = price, at = time(), till = time() + M.JOB_TIME,
         bids = {}, demo = E.Test.on }
     local t = jobText()
     if t then N.Send(t, nil, "Q") else E.Test.Posted(E.char.job) end
@@ -467,6 +510,12 @@ N.On("Q", function(from, f)
     local same = old and old.id == id
     from.id, from.code, from.recipe, from.price, from.class, from.map = id, f[3], recipe, price, class(f[6]), map
     remember(f[3], recipe)
+    from.recipes = readIds(f[10])
+    if from.recipes then
+        from.recipe = 0
+        for _, r in ipairs(from.recipes) do remember(f[3], r) end
+        f[9] = (f[9] or ""):sub((N.Int(f[11], 0, 250) or 0) + 1)       -- the names are for older versions
+    end
     from.text, from.till, from.at = E.Clean(f[9], 120), time() + left, same and old.at or time() - (M.JOB_TIME - left)
     from.bids = same and old.bids or {}
     from.seen = GetTime()
@@ -475,7 +524,7 @@ N.On("Q", function(from, f)
         local b = E.char.bids[from.key]
         if b and b.id == id then from.bids[b.key] = b       -- mine, from before a /reload
         else E.char.bids[from.key] = nil end
-        if left > M.JOB_TIME - 60 and E.char.open and E.P.jobPopups and (recipe == 0 and S.Offers(from.code) or S.IsOn(from.code, recipe)) then
+        if left > M.JOB_TIME - 60 and E.char.open and E.P.jobPopups and M.OnOffer(from) then
             E.Fire("JOB_POSTED", from)
         end
     end
@@ -494,23 +543,53 @@ N.On("X", function(from, f)
 end)
 
 function M.Title(job)
-    return job.recipe > 0 and S.Label(job.code, job.recipe) or job.text ~= "" and job.text or S.byCode[job.code].name
+    local wants = M.Wants(job)
+    return #wants > 0 and S.Labels(job.code, wants) or job.text ~= "" and job.text or S.byCode[job.code].name
 end
 
 -- Could I do it, switched on or not?
-function M.CanDo(job) return not job.me and S.Knows(job.code, job.recipe) end
+function M.CanDo(job)
+    if job.me then return false end
+    for _, id in ipairs(M.Wants(job)) do if not S.Knows(job.code, id) then return false end end
+    return S.Knows(job.code, 0)
+end
+
+-- Is all of it switched on?
+function M.OnOffer(job)
+    local wants = M.Wants(job)
+    for _, id in ipairs(wants) do if not S.IsOn(job.code, id) then return false end end
+    return #wants > 0 or S.Offers(job.code)
+end
+
+-- My own prices for all of it; what I do for a tip adds nothing
+function M.MyPrice(job)
+    local wants, sum = M.Wants(job), 0
+    if #wants == 0 then return S.Price(job.code, 0) end
+    for _, id in ipairs(wants) do sum = sum + S.Price(job.code, id) end
+    return math.min(sum, E.MAX_PRICE)
+end
+
+-- What a player on the offers board asks for all of it, or nil
+local function listPrice(d, job)
+    local o, sum, wants = d.list[job.code], 0, M.Wants(job)
+    if not o or #wants == 0 or (job.recipes and not d.several) then return nil end
+    for _, id in ipairs(wants) do
+        if not o.items[id] then return nil end
+        sum = sum + o.items[id]
+    end
+    return math.min(sum, E.MAX_PRICE)
+end
 
 -- The bids on a job, lowest first; the earlier one wins a tie
 function M.Bids(job)
     local out = {}
     for _, b in pairs(job.bids) do out[#out + 1] = b end
-    -- on my own job also everybody who already sells that recipe, at their list price
-    if job.me and job.recipe > 0 then
+    -- on my own request also everybody who already sells all of it, at their list price
+    if job.me then
         for _, d in pairs(M.offers) do
-            local o = d.list[job.code]
-            local p = o and o.items[job.recipe]
+            local p = listPrice(d, job)
             if p and not job.bids[d.key] then
-                out[#out + 1] = { key = d.key, addr = d.addr, name = d.name, class = d.class, price = p, rank = o.rank, at = 0,
+                out[#out + 1] = { key = d.key, addr = d.addr, name = d.name, class = d.class, price = p, rank = d.list[job.code].rank, at = 0,
                     listed = true, who = d, demo = d.demo }
             end
         end
@@ -586,7 +665,7 @@ function M.Accept(bid)
     local j = E.char.job
     if not j then return end
     if bid.listed then
-        M.Ask({ who = bid.who, code = j.code, recipe = j.recipe, price = bid.price }, j.text)
+        M.Ask({ who = bid.who, code = j.code, recipe = j.recipe, recipes = j.recipes, price = bid.price }, j.text)
         M.CloseJob()
         return
     end
@@ -601,7 +680,7 @@ N.On("W", function(from, f, private)
     if not private or not b or tostring(b.id) ~= f[2] or not j or j.id ~= b.id or N.Int(f[3], 1, E.MAX_PRICE) ~= b.price then return end
     E.char.bids[from.key] = nil
     M.jobs[from.key] = nil
-    lead(from, j.code, j.recipe, b.price, j.class, j.text, true)
+    lead(from, j.code, j.recipe, b.price, j.class, j.text, true, j.recipes)
     changed()
 end)
 
@@ -613,7 +692,7 @@ function M.Jobs(code, tokens)
         if fits and tokens and #tokens > 0 then
             local h = j.text:lower()
             for _, w in ipairs(tokens) do fits = fits and h:find(w, 1, true) ~= nil end
-            fits = fits or j.recipe > 0 and S.Match(j.code, j.recipe, tokens)
+            for _, id in ipairs(M.Wants(j)) do fits = fits or S.Match(j.code, id, tokens) end
         end
         if fits then out[#out + 1] = j end
     end

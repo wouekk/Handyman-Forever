@@ -9,7 +9,7 @@ local E = {}
 _G.Handyman = E
 ns.E = E
 
-E.VERSION = (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON, "Version")) or "0.9.1"
+E.VERSION = (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON, "Version")) or "0.10.0"
 E.ISSUES = "https://github.com/wouekk/Handyman-Forever/issues/new"          -- where Report.lua sends bugs
 
 local type, pairs, ipairs, pcall, tostring, tonumber = type, pairs, ipairs, pcall, tostring, tonumber
@@ -288,7 +288,7 @@ local DEFAULTS = {
     link = true,              -- put my clickable recipe list in the advert
     inviteOnAccept = false,   -- the invite comes from its own button, once they answered
     stayOpen = false,         -- still open for work after a new login
-    bar = {}, window = {}, popup = {}, rate = {}, talkWindow = {}, report = {}, adSkip = {}, offerPos = {},
+    bar = {}, window = {}, popup = {}, rate = {}, talkWindow = {}, report = {}, advertWindow = {}, adSkip = {}, offerPos = {},
     minimap = { show = true, angle = 160 },
     debug = false,
 }
@@ -319,7 +319,8 @@ function E.InitDB()
         recipes = {},         -- [service code] = { [spellID] = name }
         groups = {},          -- [service code] = { [spellID] = the heading it is under }
         jobs = {},            -- work taken on, kept over a /reload
-        advert = "", reply = "", open = false,
+        adverts = {},         -- [channel kind] = { text, from }: my own adverts
+        reply = "", open = false,
         adSkip = {},          -- [service code] = true: not in the advert
         orders = {},          -- services I asked others for
         bids = {},            -- [customer key] = my bid on their job
@@ -328,6 +329,13 @@ function E.InitDB()
     E.char = db.chars[key]
     -- left over from 0.1.0, which could also hire other players
     db.favourites, db.profile.shareZone, E.char.mine, E.char.note = nil, nil, nil, nil
+    -- one text for every channel, until 0.9.1
+    if E.char.advert and E.char.advert ~= "" then
+        for _, kind in ipairs({ "trade", "services" }) do
+            E.char.adverts[kind] = E.char.adverts[kind] or { text = E.Clean(E.char.advert, 200), from = "" }
+        end
+    end
+    E.char.advert = nil
     E.char.adFor, E.P.advertIn = nil, nil          -- one service, one channel, until 0.6.0
     -- until 0.4.0 a whole profession was on or off
     for _, o in pairs(E.char.offer) do

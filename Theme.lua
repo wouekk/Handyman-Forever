@@ -54,7 +54,7 @@ local STYLE = {
 local ICON = {}
 for i, n in ipairs({ "work", "shop", "coins", "gear", "close", "check", "addplayer", "choose",
     "shout", "clock", "deal", "tag", "inbox", "swap", "whisper", "wait", "hammer", "wrench", "key", "scroll",
-    "bids", "star", "back", "plus", "bug" }) do
+    "bids", "star", "back", "plus", "bug", "pencil" }) do
     ICON[n] = { ((i - 1) % 8) / 8, floor((i - 1) / 8) / 8 }
 end
 

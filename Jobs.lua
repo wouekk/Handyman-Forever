@@ -76,7 +76,7 @@ end
 
 local function add(o)
     local job = {
-        key = o.key, addr = o.addr, name = o.name, class = o.class, code = o.code, what = o.guess, recipe = o.recipe, text = o.text or "",
+        key = o.key, addr = o.addr, name = o.name, class = o.class, code = o.code, what = o.guess, recipe = o.recipe, recipes = o.recipes, text = o.text or "",
         price = o.price or S.Price(o.code, o.recipe), market = o.market, at = time(), paid = 0, demo = o.demo,
     }
     table.insert(E.char.jobs, job)
@@ -143,6 +143,7 @@ function J.NextService(job)
     for i, s in ipairs(list) do if s.code == job.code then at = i end end
     job.code = list[at % #list + 1].code
     job.what, job.recipe = S.Guess(job.code, job.text)
+    job.recipes, job.step = nil, nil
     job.price = S.Price(job.code, job.recipe)
     job.dest, job.there = nil, nil
     J.HearPlace(job, job.text, true)

@@ -40,7 +40,7 @@ local function market(code, recipe)
     local M = E.Market
     local function offer(name, class, map, list, ...)
         local d = person(name, class, map)
-        d.list, d.till = list, GetTime() + 3600
+        d.list, d.till, d.several = list, GetTime() + 3600, true
         M.offers[d.key] = d
         stars(d.key, "s", ...)
     end
@@ -70,7 +70,7 @@ function X.Asked(who)
         local o = E.Market.Order(who.key)
         if not o or not o.demo then return end
         o.state = "taken"
-        E.Bar.Note(o.name .. " takes your job", "They whisper you now. Pay them in the trade window.", o.code)
+        E.Bar.Note(o.name .. " takes your request", "They whisper you now. Pay them in the trade window.", o.code)
         E.Fire("MARKET")
     end)
 end

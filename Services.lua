@@ -141,13 +141,28 @@ function S.Knows(code, id)
     return S.mine[code] ~= nil and E.char.recipes[code] ~= nil and E.char.recipes[code][id] ~= nil
 end
 
-function S.IsOn(code, id)
+-- Switched on in the list, whatever the switch of the whole service says
+function S.Ticked(code, id)
     local o = E.char.offer[code]
     if not o or not S.Knows(code, id) then return false end
     local it = o.items[id]
     if it and it.on ~= nil then return it.on end
     local e = code == "en" and E.Enchants.byId[id]
     return e and e.top or false
+end
+
+-- On offer: its own switch and the one of the whole service
+function S.IsOn(code, id)
+    return not S.IsOff(code) and S.Ticked(code, id)
+end
+
+-- The switch of a whole service. The switches and prices under it stay.
+function S.IsOff(code)
+    local o = E.char.offer[code]
+    return o ~= nil and o.off == true
+end
+function S.TurnOff(code, off)
+    if E.char.offer[code] then E.char.offer[code].off = off or nil end
 end
 
 local function item(code, id)
@@ -181,6 +196,16 @@ function S.Label(code, id, bare)
         if slot then return bare and what or slot .. ": " .. what end
     end
     return name
+end
+
+-- Several things in one line: "Crusader + INT +22", "Portal: Ironforge + Stormwind"
+function S.Labels(code, ids)
+    local out = {}
+    for i, id in ipairs(ids) do
+        local l = S.Label(code, id)
+        out[i] = i > 1 and code == "po" and l:gsub("^[^:]+: ", "") or l
+    end
+    return table.concat(out, " + ")
 end
 
 -- The words a search looks in
@@ -217,12 +242,13 @@ local function order(code, ids)
 end
 S.Order = order
 
--- What is switched on: { { id, price } ... }
-function S.OnList(code)
+-- What is switched on: { { id, price } ... }. ticked: also while the service is off
+function S.OnList(code, ticked)
+    local isOn = ticked and S.Ticked or S.IsOn
     local ids = {}
-    for id in pairs(E.char.recipes[code] or {}) do if S.IsOn(code, id) then ids[#ids + 1] = id end end
+    for id in pairs(E.char.recipes[code] or {}) do if isOn(code, id) then ids[#ids + 1] = id end end
     order(code, ids)
-    if S.IsOn(code, 0) then ids[#ids + 1] = 0 end
+    if isOn(code, 0) then ids[#ids + 1] = 0 end
     for i, id in ipairs(ids) do ids[i] = { id = id, price = S.Price(code, id) } end
     return ids
 end

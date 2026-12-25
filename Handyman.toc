@@ -1,8 +1,8 @@
 ## Interface: 16001
 ## Title: |cfff0c869Handy|rman
-## Notes: A live market for player services: see who enchants, crafts, picks locks or opens portals and for how much, post jobs, bid lower, and rate each other.
+## Notes: A live market for player services: see who enchants, crafts, picks locks or opens portals and for how much, request services, bid lower, and rate each other.
 ## Author: Marcin W
-## Version: 0.9.1
+## Version: 0.10.0
 ## OptionalDeps: EllesmereUI
 ## SavedVariables: HandymanDB
 ## IconTexture: Interface\AddOns\Handyman\Media\Icon
@@ -19,6 +19,7 @@ ChatReader.lua
 Talk.lua
 Jobs.lua
 Offer.lua
+AdvertEdit.lua
 JobBar.lua
 MarketPage.lua
 ServicesPage.lua

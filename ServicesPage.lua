@@ -12,7 +12,7 @@ local P = {}
 E.ServicesPage = P
 
 local ui, now, all = {}, nil, false
-local LEFT, ROW = 150, 36
+local LEFT, ROW, TOP = 150, 36, 52
 
 -- "class", or a profession's code
 local function sections()
@@ -35,8 +35,18 @@ end
 
 local function onCount(sec)
     local n = 0
-    for _, s in ipairs(sec.services) do n = n + #S.OnList(s.code) end
+    for _, s in ipairs(sec.services) do n = n + #S.OnList(s.code, true) end
     return n
+end
+
+-- The switch above the list, for all of Enchanting or all of my class
+local function isOff(sec)
+    for _, s in ipairs(sec.services) do if S.mine[s.code] and not S.IsOff(s.code) then return false end end
+    return true
+end
+local function canSwitch(sec)
+    for _, s in ipairs(sec.services) do if S.mine[s.code] then return true end end
+    return false
 end
 
 local function sectionButton(i)
@@ -85,7 +95,7 @@ local function makeRow(parent)
     r.name = T.Text(r, "strong")
     r.name:SetPoint("LEFT", 14, 0)
     r.name:SetWidth(196)
-    r.switch = T.Switch(r, function() return r.item ~= nil and r.item.known and S.IsOn(r.item.code, r.item.id) end, function(v)
+    r.switch = T.Switch(r, function() return r.item ~= nil and r.item.known and S.Ticked(r.item.code, r.item.id) end, function(v)
         S.Switch(r.item.code, r.item.id, v)
         O.Changed()
     end)
@@ -139,7 +149,7 @@ local function fillRow(r, it)
     r.light:SetShown(not head)
     if head then r.head:SetText(it.head) return end
     r.name:SetText(it.label)
-    T.Color(r.name, not known and "faint" or S.IsOn(it.code, it.id) and "text" or "dim")
+    T.Color(r.name, not known and "faint" or S.Ticked(it.code, it.id) and "text" or "dim")
     if not known then return end
     r.switch.on:SetAlpha(1)
     r.switch._hmP = nil                       -- another thing sits in this row now: no sliding
@@ -160,13 +170,25 @@ function P.Build(page)
     local f = CreateFrame("Frame", nil, page)
     f:SetPoint("TOPLEFT", LEFT + 14, 0); f:SetPoint("BOTTOMRIGHT")
     ui.right = f
+    ui.head = T.Card(f)
+    ui.head:SetPoint("TOPLEFT"); ui.head:SetPoint("TOPRIGHT")
+    ui.head:SetHeight(TOP - 8)
+    ui.headName = T.Text(ui.head, "strong")
+    ui.headName:SetPoint("TOPLEFT", 14, -7)
+    ui.headSub = T.Text(ui.head, "cap", "faint")
+    ui.headSub:SetPoint("TOPLEFT", 14, -25)
+    ui.master = T.Switch(ui.head, function() return ui.sec ~= nil and not isOff(ui.sec) end, function(v)
+        for _, s in ipairs(ui.sec.services) do S.TurnOff(s.code, not v) end
+        O.Changed()
+    end)
+    ui.master:SetPoint("RIGHT", -14, 0)
     ui.search = T.Field(f, 136, 28, "Search")
-    ui.search:SetPoint("TOPLEFT")
+    ui.search:SetPoint("TOPLEFT", 0, -TOP)
     ui.search:HookScript("OnTextChanged", function(self) if self:HasFocus() then P.List() end end)
     ui.all = T.Button(f, "", nil, 28, function() all = not all; P.Refresh() end, "quiet")
     ui.all:SetPoint("LEFT", ui.search, "RIGHT", 4, 0)
     ui.base = T.Field(f, 84, 28, "tip")
-    ui.base:SetPoint("TOPRIGHT")
+    ui.base:SetPoint("TOPRIGHT", 0, -TOP)
     ui.base:SetJustifyH("RIGHT")
     ui.base.hint:SetJustifyH("RIGHT")
     ui.base:SetMaxLetters(14)
@@ -180,13 +202,19 @@ function P.Build(page)
     ui.baseText:SetPoint("RIGHT", ui.base, "LEFT", -8, 0)
     ui.baseText:SetText("Price")
     ui.list = T.List(f, ROW, makeRow, fillRow)
-    ui.list:SetPoint("TOPLEFT", 0, -38)
+    ui.list:SetPoint("TOPLEFT", 0, -TOP - 38)
     ui.list:SetPoint("BOTTOMRIGHT", 0, 0)
     ui.none = T.Wrap(T.Text(ui.list, "body", "dim", "CENTER"), 280, 5)
     ui.none:SetPoint("CENTER", 0, 10)
     ui.empty = T.Wrap(T.Text(page, "body", "dim", "CENTER"), 360, 4)
     ui.empty:SetPoint("TOP", 0, -120)
     ui.empty:SetText("This character has nothing to offer yet. Learn a crafting profession, lockpicking, portals or summoning.")
+end
+
+-- Opens the page at one service
+function P.Open(code)
+    now = S.byCode[code].class and "class" or code
+    E.UI.Show("services")
 end
 
 local function section()
@@ -236,17 +264,26 @@ function P.Refresh()
             b.icon:SetTexture(d.icon)
             b.name:SetText(d.name)
             local n = onCount(d)
-            b.sub:SetText((d.rank and d.rank > 0 and d.rank .. ", " or "") .. (n == 0 and "none on" or n .. " on"))
+            b.sub:SetText((d.rank and d.rank > 0 and d.rank .. ", " or "") .. (isOff(d) and canSwitch(d) and "off" or n == 0 and "none on" or n .. " on"))
             T.Color(b.name, d.code == now and "text" or "dim")
             b.bar:SetShown(d.code == now)
         end
     end
+    if ui.sec == nil or ui.sec.code ~= sec.code then ui.master._hmP, ui.master._hmTo = nil, nil end      -- another switch now: no sliding
+    ui.sec = sec
+    local off, n = isOff(sec), onCount(sec)
+    ui.master:SetShown(canSwitch(sec))
+    ui.master:Refresh()
+    ui.headName:SetText("Offer " .. sec.name)
+    ui.headSub:SetText(not canSwitch(sec) and "Nothing learned yet." or off and "Off. Your choices and prices below are kept."
+        or n == 0 and "Nothing is switched on below yet." or n .. " on")
+    ui.list:SetAlpha(off and 0.5 or 1)
     local craft = sec.code ~= "class"
     ui.base:SetShown(craft); ui.baseText:SetShown(craft)
     ui.search:SetShown(craft)
     ui.all:SetShown(sec.code == "en" and S.RecipeCount("en") > 0)
     ui.all:SetLabel(all and "Top only" or "All I know")
-    ui.list:SetPoint("TOPLEFT", 0, craft and -38 or 0)
+    ui.list:SetPoint("TOPLEFT", 0, craft and -TOP - 38 or -TOP)
     if craft and not ui.base:HasFocus() then
         local p = E.char.offer[now].price or 0
         ui.base.was = p > 0 and E.Money(p) or ""

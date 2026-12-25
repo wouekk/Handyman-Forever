@@ -1,5 +1,11 @@
 # Handyman changelog
 
+## 0.10.0 - 2026-12-25
+- One switch for a whole profession or your class, on the Services page. Your recipe switches and prices stay for when you turn it back on.
+- Edit text, next to the advert: change it before you post it, with its own text for Trade and for Services. Handyman tells you when your prices or services changed since you wrote it.
+- The Market page always shows Request a service and Offer a service. Jobs are now called requests.
+- A request can have up to six things of one service, such as two enchants or several portals. Players bid one price for all of it.
+
 ## 0.9.1 - 2026-12-25
 - New code for placing the minimap button and for reading player names. Nothing works differently for you.
 

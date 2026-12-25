@@ -26,7 +26,10 @@ end
 
 -- After a change to the ticks or prices
 function O.Changed()
-    if E.char.open and #S.Offered() == 0 then O.SetOpen(false) end
+    if E.char.open and #S.Offered() == 0 then
+        O.SetOpen(false)
+        E.Print("Nothing is on offer now, so you are closed.")
+    end
     E.Fire("OPEN")
 end
 
@@ -55,9 +58,9 @@ local function short(code, id)
     return (S.Label(code, id):gsub("^[^:]+: ", ""))
 end
 
--- place: one of O.Places(). Without one, everything that is ticked.
-function O.Text(noLink, place)
-    if E.char.advert ~= "" then return E.char.advert end
+-- The line Handyman writes. place: one of O.Places(); without one, everything
+-- that is ticked.
+function O.Auto(noLink, place)
     local list = {}
     for _, s in ipairs(S.Offered()) do
         if O.InAdvert(s.code) and (not place or fits(s, place)) then list[#list + 1] = s end
@@ -112,6 +115,65 @@ function O.Text(noLink, place)
         end
     end
     return whole()
+end
+
+-------------------------------------------------------------------------------
+--  My own text, one per kind of channel. It holds no escape codes: the game
+--  refuses a line with broken ones, and a recipe link is only good for one
+--  session. "[Enchanting]" stands for the link.
+-------------------------------------------------------------------------------
+function O.Own(place) return place and E.char.adverts[place.kind] end
+
+-- "[Enchanting]" becomes the link where there is one and it fits, else plain words
+function O.Linked(text, noLink)
+    local spots = {}
+    for _, s in ipairs(S.list) do
+        local link = s.line and S.links[s.code]
+        for _, label in ipairs(s.line and { link and link:match("%[(.-)%]") or s.name, S.SpellName(s.cast) or s.name, s.name } or {}) do
+            local a, b = text:find("[" .. label .. "]", 1, true)
+            while a do
+                spots[#spots + 1] = { label = label, link = not noLink and E.P.link and link }
+                text = text:sub(1, a - 1) .. "\1" .. #spots .. "\2" .. text:sub(b + 1)
+                a, b = text:find("[" .. label .. "]", 1, true)
+            end
+        end
+    end
+    local room = O.MAX - #text:gsub("\1(%d+)\2", function(i) return spots[tonumber(i)].label end)
+    return (text:gsub("\1(%d+)\2", function(i)
+        local spot = spots[tonumber(i)]
+        if not spot.link or #spot.link - #spot.label > room then return spot.label end
+        room = room - (#spot.link - #spot.label)
+        return spot.link
+    end))
+end
+
+-- Handyman's line as text that can be edited
+function O.Editable(place)
+    return (O.Auto(false, place):gsub("|c.-|H.-|h(.-)|h|r", "%1"))
+end
+
+-- An empty text, or the one Handyman writes anyway, is no text of my own
+function O.SetOwn(place, text)
+    text = E.Clean(text, O.MAX)
+    if text == "" or text == O.Editable(place) then
+        E.char.adverts[place.kind] = nil
+    else
+        E.char.adverts[place.kind] = { text = text, from = O.Auto(true, place) }
+    end
+    E.Fire("OPEN")
+end
+
+-- What I offer changed after I wrote my text
+function O.Stale(place)
+    local own = O.Own(place)
+    return own ~= nil and own.from ~= O.Auto(true, place)
+end
+
+-- The line that goes out: mine where I wrote one. A channel that nothing on
+-- offer belongs in stays without an advert, my text or not.
+function O.Text(noLink, place)
+    local auto, own = O.Auto(noLink, place), O.Own(place)
+    return own and auto ~= "" and O.Linked(own.text, noLink) or auto
 end
 
 -------------------------------------------------------------------------------
@@ -174,6 +236,7 @@ function O.Wait()
     local p = O.Place()
     return p and wait(p) or 0
 end
+O.WaitIn = wait
 function O.Posted() return GetTime() - lastPost < O.GAP end
 function O.JustAdvertised() return GetTime() - lastPost < 600 end
 
@@ -185,10 +248,9 @@ end
 
 O.NOWHERE = "Adverts are only allowed in Trade chat. Go to a city, and tick Trade here."
 
--- Called from a click only
-function O.Advertise()
+-- Called from a click only. p: a channel from O.Queue()
+function O.Post(p)
     if #S.Offered() == 0 then E.Print("Switch on at least one service first.") return end
-    local p = O.Place()
     if not p then E.Print(O.NOWHERE) return end
     if wait(p) > 0 then E.Print("You can post in %s again in %d seconds.", p.name, wait(p)) return end
     -- should the game refuse the recipe link, the plain line goes instead
@@ -197,6 +259,8 @@ function O.Advertise()
     if not E.char.open then O.SetOpen(true) end      -- so the answers are caught
     E.Fire("OPEN")
 end
+
+function O.Advertise() O.Post(O.Place()) end
 
 function O.Clock()
     local w = O.Wait()

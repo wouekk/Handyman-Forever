@@ -102,20 +102,20 @@ E.On("OUTBID", function(job, bid)
     })
 end)
 
--- A new job I can do
+-- A new request I can do
 E.On("JOB_POSTED", function(job)
     B.Popup({
-        head = ("%s needs %s"):format(job.name, job.recipe > 0 and S.Label(job.code, job.recipe) or S.byCode[job.code].name:lower()),
+        head = ("%s needs %s"):format(job.name, #E.Market.Wants(job) > 0 and E.Market.Title(job) or S.byCode[job.code].name:lower()),
         line = (job.text ~= "" and job.text .. ". " or "") .. (job.price > 0 and "Pays up to " .. E.Money(job.price) .. "." or "Open to bids."),
-        icon = S.byCode[job.code].icon, yes = "See the job", onYes = function() E.UI.Open("market"); E.MarketPage.OpenJob(job) end, no = "Skip",
+        icon = S.byCode[job.code].icon, yes = "See the request", onYes = function() E.UI.Open("market"); E.MarketPage.OpenJob(job) end, no = "Skip",
     })
 end)
 
--- A bid on my own job, when I'm not looking at it
+-- A bid on my own request, when I'm not looking at it
 E.On("BID", function(job, bid)
     if not E.P.popups or E.UI.IsShown() then return end
     B.Popup({
-        head = ("%s bids %s"):format(bid.name, E.Money(bid.price)), line = "On your job. The lowest bid is " .. E.Money(E.Market.Lowest(job).price) .. ".",
+        head = ("%s bids %s"):format(bid.name, E.Money(bid.price)), line = "On your request. The lowest bid is " .. E.Money(E.Market.Lowest(job).price) .. ".",
         icon = S.byCode[job.code].icon, yes = "See the bids", onYes = function() E.UI.Open("market"); E.MarketPage.OpenJob(job) end, no = "Later",
     })
 end)
@@ -168,6 +168,11 @@ function B.CastFor(job)
         return S.SpellName(s.cast), job.code == "lo" and "Pick Lock" or job.code == "su" and "Summon" or ("Open " .. s.name)
     end
     local known = E.char.recipes[job.code] or {}
+    if job.recipes then          -- one after the other
+        local step = job.step or 1
+        local name = known[job.recipes[step]]
+        return name, ("Cast %d of %d"):format(step, #job.recipes)
+    end
     local hits = S.Find(job.code, job.text, 1)
     if hits[1] then return hits[1].name, "Cast" end
     if job.recipe and known[job.recipe] then return known[job.recipe], "Cast" end
@@ -295,6 +300,17 @@ E.RegisterEvent("UNIT_SPELLCAST_SUCCEEDED", function(unit, _, spell)
     local j = visiting()
     if j and E.Str(unit) == "player" and E.Num(spell) == S.byCode.tp.itemSpell then
         j.there = true
+        B.Refresh()
+    end
+end)
+
+-- Several portals in one job: each one cast brings up the next
+E.RegisterEvent("UNIT_SPELLCAST_SUCCEEDED", function(unit, _, spell)
+    local j = E.char and J.Current()
+    if not j or not j.recipes or S.byCode[j.code].cast or E.Str(unit) ~= "player" then return end
+    local step = j.step or 1
+    if E.Num(spell) == j.recipes[step] then
+        j.step = step % #j.recipes + 1
         B.Refresh()
     end
 end)
