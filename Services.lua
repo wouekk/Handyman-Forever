@@ -130,6 +130,9 @@ end
 -------------------------------------------------------------------------------
 function S.Single(code) return code == "lo" or code == "su" or code == "tp" end
 
+-- Work that uses up materials: the crafts, not lockpicking or spells
+function S.TakesMats(code) return S.byCode[code].line ~= nil and not S.Single(code) end
+
 -- Scrolls in my bags for a service that uses one up
 function S.Stock(code)
     local s = S.byCode[code]
@@ -395,7 +398,7 @@ function S.ReadRecipes()
     S.links[s.code] = E.Str(E.Call(C_TradeSkillUI.GetTradeSkillListLink))
     local first = E.char.recipes[s.code] == nil
     E.char.recipes[s.code], E.char.groups[s.code] = found, groups
-    if first then E.Print("%s: %d recipes read. Choose what you offer under Services.", s.name, n) end
+    if first then E.Print("%s: %d recipes read. Choose what you offer under My services.", s.name, n) end
     E.Fire("SERVICES")
 end
 

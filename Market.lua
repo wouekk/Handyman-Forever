@@ -17,6 +17,8 @@
 --  it goes out without a recipe and with the names in its words; the list itself
 --  is in a field they don't read. Nobody asks an older version for several
 --  things at its list price: the "2" at the end of an offer says who can take it.
+--  "I have the materials" travels the same way: words in front of the note, and
+--  their length in a last field, so that newer versions can tell them apart.
 -------------------------------------------------------------------------------
 local _, ns = ...
 local E = ns.E
@@ -124,13 +126,21 @@ local function jobText()
     local function whole(text, ...)
         return N.Pack("Q", j.id, j.code, j.recipe, j.price, myClass(), myMap(), math.max(1, j.till - time()), text, ...)
     end
-    local note = N.Word(j.text, 120)
-    if not j.recipes then return whole(note) end
-    -- names for older versions, then my words, then the list and where my words start
+    local note, mats = N.Word(j.text, 120), 0
+    if j.mats then
+        local words = M.MATS .. (note ~= "" and ", " or "")
+        note, mats = words .. note, #words
+    end
+    if not j.recipes then
+        if j.mats then return whole(note, "", 0, mats) end
+        return whole(note)
+    end
+    -- names for older versions, then my words, then the list, where my words start,
+    -- and how many of them are about the materials
     local ids = packIds(j.recipes)
-    local room = N.MAX - #whole(note, ids, 999) - 2
+    local room = N.MAX - #whole(note, ids, 999, mats) - 2
     local names = N.Word(S.Labels(j.code, j.recipes), math.max(0, room)) .. ", "
-    return whole(names .. note, ids, #names)
+    return whole(names .. note, ids, #names, mats)
 end
 
 local function bidText(owner, b) return N.Pack("B", owner, b.id, b.price, myClass(), b.rank or 0) end
@@ -482,11 +492,11 @@ function M.MyJob()
 end
 
 -- wants: spell ids, or none when the words say it (one id as a number will do)
-function M.Post(code, wants, text, price)
+function M.Post(code, wants, text, price, mats)
     if type(wants) == "number" then wants = wants > 0 and { wants } or {} end
     local recipe, recipes = #wants == 1 and wants[1] or 0, #wants > 1 and wants or nil
     text = E.Clean(text, 120)
-    E.char.job = { id = time() % 1000000, code = code, recipe = recipe, recipes = recipes, text = text, price = price, at = time(), till = time() + M.JOB_TIME,
+    E.char.job = { id = time() % 1000000, code = code, recipe = recipe, recipes = recipes, mats = mats and S.TakesMats(code) or nil, text = text, price = price, at = time(), till = time() + M.JOB_TIME,
         bids = {}, demo = E.Test.on }
     local t = jobText()
     if t then N.Send(t, nil, "Q") else E.Test.Posted(E.char.job) end
@@ -516,6 +526,9 @@ N.On("Q", function(from, f)
         for _, r in ipairs(from.recipes) do remember(f[3], r) end
         f[9] = (f[9] or ""):sub((N.Int(f[11], 0, 250) or 0) + 1)       -- the names are for older versions
     end
+    local mats = N.Int(f[12], 1, 40)
+    from.mats = mats ~= nil and S.TakesMats(from.code) or nil
+    if mats then f[9] = (f[9] or ""):sub(mats + 1) end
     from.text, from.till, from.at = E.Clean(f[9], 120), time() + left, same and old.at or time() - (M.JOB_TIME - left)
     from.bids = same and old.bids or {}
     from.seen = GetTime()
@@ -541,6 +554,18 @@ N.On("X", function(from, f)
     E.char.bids[from.key] = nil
     changed()
 end)
+
+-- The customer's own words, with the materials in front
+M.MATS = "I have the materials"
+function M.Words(job)
+    if not job.mats then return job.text end
+    return M.MATS .. (job.text ~= "" and ", " .. job.text or "")
+end
+-- What is left to say next to the title, which is the words where nothing is named
+function M.Note(job)
+    if #M.Wants(job) > 0 then return M.Words(job) end
+    return job.mats and M.MATS or ""
+end
 
 function M.Title(job)
     local wants = M.Wants(job)
@@ -665,7 +690,7 @@ function M.Accept(bid)
     local j = E.char.job
     if not j then return end
     if bid.listed then
-        M.Ask({ who = bid.who, code = j.code, recipe = j.recipe, recipes = j.recipes, price = bid.price }, j.text)
+        M.Ask({ who = bid.who, code = j.code, recipe = j.recipe, recipes = j.recipes, price = bid.price }, M.Words(j))
         M.CloseJob()
         return
     end
@@ -680,7 +705,7 @@ N.On("W", function(from, f, private)
     if not private or not b or tostring(b.id) ~= f[2] or not j or j.id ~= b.id or N.Int(f[3], 1, E.MAX_PRICE) ~= b.price then return end
     E.char.bids[from.key] = nil
     M.jobs[from.key] = nil
-    lead(from, j.code, j.recipe, b.price, j.class, j.text, true, j.recipes)
+    lead(from, j.code, j.recipe, b.price, j.class, M.Words(j), true, j.recipes)
     changed()
 end)
 

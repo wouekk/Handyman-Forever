@@ -92,7 +92,7 @@ function R.Details()
         d[#d + 1] = format("Error%s, %s ago: %s", e.count > 1 and " x" .. e.count or "", E.Ago(e.at) == "now" and "under 1m" or E.Ago(e.at), e.text)
     end
     if #E.errors == 0 then d[#d + 1] = "Errors: none" end
-    d[#d + 1] = "Work: " .. work()
+    d[#d + 1] = "Customers: " .. work()
     d[#d + 1] = format("Market: %s, %d other(s)", E.Net.state, E.Market.Players())
     d[#d + 1] = "Changed settings: " .. settings()
     d[#d + 1] = "Other addons: " .. addons()

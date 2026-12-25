@@ -1,5 +1,9 @@
 # Handyman changelog
 
+## 0.11.0 - 2026-12-25
+- Request a service has a switch for "I have the materials", for enchanting and the other crafts. It starts on and remembers your last choice. Players who can do it see it on your request.
+- Clearer menu names: Work is now Customers, and Services is now My services.
+
 ## 0.10.0 - 2026-12-25
 - One switch for a whole profession or your class, on the Services page. Your recipe switches and prices stay for when you turn it back on.
 - Edit text, next to the advert: change it before you post it, with its own text for Trade and for Services. Handyman tells you when your prices or services changed since you wrote it.

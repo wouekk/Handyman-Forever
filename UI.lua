@@ -152,7 +152,7 @@ local function buildWork(page)
 
     local h = T.Text(page, "head")
     h:SetPoint("TOPLEFT", 2, -170)
-    h:SetText("Customers")
+    h:SetText("Right now")
     work.count = T.Text(page, "sub", "faint")
     work.count:SetPoint("LEFT", h, "RIGHT", 8, 0)
     local tgt = T.Button(page, "Add my target", nil, 26, J.TakeTarget, "quiet", "addplayer")
@@ -461,8 +461,8 @@ end
 -------------------------------------------------------------------------------
 local DEF = {
     { "market", "Market", "bids", "", E.MarketPage.Build, E.MarketPage.Refresh },
-    { "offer", "Work", "work", "Advertise, and take care of who answers.", buildWork, refreshWork },
-    { "services", "Services", "shop", "Switch on what you offer. No price means tips.", E.ServicesPage.Build, E.ServicesPage.Refresh },
+    { "offer", "Customers", "work", "Advertise, and take care of who answers.", buildWork, refreshWork },
+    { "services", "My services", "shop", "Switch on what you offer. No price means tips.", E.ServicesPage.Build, E.ServicesPage.Refresh },
     { "log", "History", "coins", "Your gold, your jobs, and the stars you gave.", buildLog, refreshLog },
     { "settings", "Settings", "gear", "Changes are saved right away.", buildSettings, refreshSettings },
 }

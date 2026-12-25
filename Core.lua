@@ -9,7 +9,7 @@ local E = {}
 _G.Handyman = E
 ns.E = E
 
-E.VERSION = (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON, "Version")) or "0.10.0"
+E.VERSION = (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON, "Version")) or "0.11.0"
 E.ISSUES = "https://github.com/wouekk/Handyman-Forever/issues/new"          -- where Report.lua sends bugs
 
 local type, pairs, ipairs, pcall, tostring, tonumber = type, pairs, ipairs, pcall, tostring, tonumber
@@ -285,6 +285,7 @@ local DEFAULTS = {
     talk = true,              -- whispers with customers in a window of their own
     zone = true,              -- show my zone on the market
     offerBar = true,          -- the small bar with Advertise while open
+    haveMats = true,          -- the last choice on a request: I bring the materials
     link = true,              -- put my clickable recipe list in the advert
     inviteOnAccept = false,   -- the invite comes from its own button, once they answered
     stayOpen = false,         -- still open for work after a new login

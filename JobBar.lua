@@ -106,7 +106,7 @@ end)
 E.On("JOB_POSTED", function(job)
     B.Popup({
         head = ("%s needs %s"):format(job.name, #E.Market.Wants(job) > 0 and E.Market.Title(job) or S.byCode[job.code].name:lower()),
-        line = (job.text ~= "" and job.text .. ". " or "") .. (job.price > 0 and "Pays up to " .. E.Money(job.price) .. "." or "Open to bids."),
+        line = (E.Market.Words(job) ~= "" and E.Market.Words(job) .. ". " or "") .. (job.price > 0 and "Pays up to " .. E.Money(job.price) .. "." or "Open to bids."),
         icon = S.byCode[job.code].icon, yes = "See the request", onYes = function() E.UI.Open("market"); E.MarketPage.OpenJob(job) end, no = "Skip",
     })
 end)
