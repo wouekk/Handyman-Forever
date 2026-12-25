@@ -21,6 +21,8 @@ E.Bar = B
 -------------------------------------------------------------------------------
 local popup, hideAt
 local STAY = 60
+local SAFE = 0.7          -- a click meant for the game, just as a popup appears under it, does nothing
+local function early(f) return GetTime() - (f.born or 0) < SAFE end
 local function buildPopup()
     popup = T.Window({ name = "Handyman_Popup", width = 372, height = 118, store = E.P.popup, defPoint = "TOP", defY = -190, strata = "FULLSCREEN_DIALOG", corner = 22 })
     popup.icon = T.Icon(popup, 40)
@@ -32,9 +34,9 @@ local function buildPopup()
     popup.line:SetPoint("TOPLEFT", 68, -36)
     popup.close = T.IconButton(popup, "close", 24, function() popup:Hide() end)
     popup.close:SetPoint("TOPRIGHT", -10, -10)
-    popup.yes = T.Button(popup, "", nil, 30, function() local f = popup.onYes; popup:Hide(); if f then f() end end, "gold", "whisper")
+    popup.yes = T.Button(popup, "", nil, 30, function() if early(popup) then return end local f = popup.onYes; popup:Hide(); if f then f() end end, "gold", "whisper")
     popup.yes:SetPoint("BOTTOMLEFT", 68, 14)
-    popup.no = T.Button(popup, "", nil, 30, function() local f = popup.onNo; popup:Hide(); if f then f() end end, "quiet")
+    popup.no = T.Button(popup, "", nil, 30, function() if early(popup) then return end local f = popup.onNo; popup:Hide(); if f then f() end end, "quiet")
     popup.no:SetPoint("LEFT", popup.yes, "RIGHT", 6, 0)
     -- the time left
     popup.time = T.Fill(popup, "ARTWORK", "accent", 1)
@@ -62,7 +64,8 @@ function B.Popup(o)
     popup.no:SetLabel(o.no or "")
     popup.no:SetShown(o.no ~= nil)
     popup.onYes, popup.onNo, popup.row = o.onYes, o.onNo, o.row
-    hideAt = GetTime() + STAY
+    popup.born = GetTime()
+    hideAt = popup.born + STAY
     popup:Show()
     popup:Raise()
     T.Move(popup, 0.2, function(p) popup:SetAlpha(p) end)
@@ -76,8 +79,8 @@ E.On("LEAD", function(row, new)
         head = row.won and ("You won: " .. row.name .. " picked your bid")
             or row.whisper and (row.name .. " whispered you") or ("%s wants %s"):format(row.name, row.guess or S.byCode[row.code].name:lower()),
         line = (row.won and E.Money(row.price) .. ". " or "") .. (row.text ~= "" and row.text or row.market and "Asked on the live market." or ""),
-        icon = S.byCode[row.code].icon, row = row,
-        yes = E.P.inviteOnAccept and "Reply and invite" or "Reply", onYes = function() J.Take(row) end,
+        icon = J.Icon(row), row = row,
+        yes = "Reply", onYes = function() J.Reply(row) end,
         no = "Skip", onNo = function() E.Reader.Drop(row) end,
     })
 end)
@@ -133,6 +136,7 @@ function B.Rate(who, side)
         rate.head:SetPoint("TOP", 0, -15)
         rate.head:SetWidth(236)
         rate.stars = T.Stars(rate, 26, function() return rate.key and E.Stars.Mine(rate.key, rate.side) or 0 end, function(n)
+            if early(rate) then return end
             E.Stars.Give(rate.key, rate.side, n)
         end)
         rate.stars:SetPoint("TOP", 0, -41)
@@ -142,7 +146,7 @@ function B.Rate(who, side)
         rate.close = T.IconButton(rate, "close", 24, function() rate:Hide() end)
         rate.close:SetPoint("TOPRIGHT", -8, -8)
     end
-    rate.key, rate.side = key, side
+    rate.key, rate.side, rate.born = key, side, GetTime()
     rate.head:SetText("Rate " .. name)
     rate.stars:Refresh()
     rate:Show()
@@ -160,6 +164,7 @@ local bar
 -- The spell this job needs, by name in this client's language
 function B.CastFor(job)
     local s = S.byCode[job.code]
+    if job.unclear then return nil, "Which service?" end
     if job.code == "tp" then
         local name = job.dest and (E.char.recipes.po or {})[job.dest]
         return name, name and "Open portal" or "Which portal?"
@@ -259,16 +264,16 @@ local function refresh()
     end
     B.closed = nil
     if not bar then build() end
-    bar.icon:SetTexture(S.byCode[job.code].icon)
+    bar.icon:SetTexture(J.Icon(job))
     bar.head:SetText(J.Title(job))
     local paid = (job.paid or 0) > 0 and ("paid " .. E.Money(job.paid)) or (job.price or 0) > 0 and E.Money(job.price) or "for a tip"
     bar.line:SetText(("|cff%s%s|r, |cfff0c869%s|r"):format(E.ClassHex(job.class), job.name, paid))
-    bar.tip:SetText(TIPS[job.code] or "Craft it with their materials, then trade it over.")
+    bar.tip:SetText(job.unclear and "Ask what they need, then pick the service with the arrows above." or TIPS[job.code] or "Craft it with their materials, then trade it over.")
     local spell, label = B.CastFor(job)
     bar.invite:SetShown(not job.demo and not E.InGroupWith(job.key))
-    bar.swap:SetShown(#S.Offered() > 1 or job.code == "tp")
+    bar.swap:SetShown(job.unclear or #S.Offered() > 1 or job.code == "tp")
     local unit, missing
-    if job.code == "tp" then
+    if job.code == "tp" and not job.unclear then
         local place = job.dest and S.Label("po", job.dest):gsub("^[^:]+: ", "")
         if place then bar.line:SetText(bar.line:GetText() .. ", to " .. place) end
         if job.there then

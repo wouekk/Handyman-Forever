@@ -37,6 +37,7 @@ local PHRASES = {
     { "fw", "food water" }, { "fw", "water and food" }, { "fw", "conjured food" }, { "fw", "conjured water" },
     { "fw", "conjure water" }, { "fw", "conjure food" },
 }
+local TRAVEL = { tp = "po", teleport = "po" }          -- in whispers only
 local WORD = {}
 for code, list in pairs(WORDS) do for w in list:gmatch("%S+") do WORD[w] = code end end
 
@@ -162,7 +163,13 @@ function R.ServiceIn(text)
         if not code and low:find(" " .. p[2] .. " ", 1, true) then code = p[1] end
     end
     if not code then
-        for w in low:gmatch("%S+") do code = code or WORD[w] end
+        for w in low:gmatch("%S+") do code = code or WORD[w] or TRAVEL[w] end
+    end
+    -- "can I tp to you": a visit, or a portal? That is for me to ask.
+    if code == "po" then
+        for w, who in low:gmatch("(%S+) to (%S+)") do
+            if (WORD[w] == "po" or TRAVEL[w]) and (who == "you" or who == "u" or who == "me") then return nil end
+        end
     end
     if not code and (low:find("lockbox", 1, true) or low:find("junkbox", 1, true)) then code = "lo" end
     code = route(code)
@@ -179,18 +186,19 @@ local function classOf(guid)
     return E.Str(c)
 end
 
-local function add(text, sender, guid, code, craft, whisper)
+local function add(text, sender, guid, code, craft, whisper, unclear)
     local key, class = E.Key(sender), classOf(guid)
     local id = key .. "/" .. code
     local old = R.wanted[id]
     local plain = E.Clean((strip(text)), 160)
     if craft then plain = plain .. " (" .. craft .. ")" end
-    local guess, recipe = S.Guess(code, (craft or "") .. " " .. plain)
+    local guess, recipe
+    if not unclear then guess, recipe = S.Guess(code, (craft or "") .. " " .. plain) end
     -- chat that asks for something I can make but switched off is not for me
     if recipe and not whisper and not S.IsOn(code, recipe) and not S.IsOn(code, 0) then return end
     local row = {
         id = id, key = key, addr = sender, name = E.FullName(sender), class = class, code = code, text = plain,
-        at = time(), guess = guess, recipe = recipe, whisper = whisper or (old and old.whisper),
+        at = time(), guess = guess, recipe = recipe, whisper = whisper or (old and old.whisper), unclear = unclear,
     }
     R.wanted[id] = row
     prune(R.wanted)
@@ -226,18 +234,30 @@ function R.Whispered(text, sender, guid)
     local key
     key, text, sender = from(text, sender)
     local job = key and E.Jobs.Find(key)
-    if job then E.Jobs.HearPlace(job, text) end
-    if not key or job then return end
-    for _, row in pairs(R.wanted) do
-        if row.key == key and row.whisper then return end
-    end
+    if job and not job.unclear then E.Jobs.HearPlace(job, text) end
+    if not key or job and not job.unclear then return end
     local _, _, craft = strip(text)
     local code = R.ServiceIn(text)
+    if job then
+        if code then E.Jobs.Clear(job, code, E.Clean((strip(text)), 160)) end
+        return
+    end
+    for _, row in pairs(R.wanted) do
+        if row.key == key and row.whisper then
+            if row.unclear and code then          -- now they say what it is
+                row.unclear, row.code, row.text = nil, code, E.Clean((strip(text)), 160)
+                row.guess, row.recipe = S.Guess(code, (craft or "") .. " " .. row.text)
+                E.Fire("LEAD", row, false)
+            end
+            return
+        end
+    end
+    local unclear
     if not code and E.Offer.JustAdvertised() then
         local first = S.Offered()[1]
-        code = first and first.code
+        code, unclear = first and first.code, true
     end
-    if code then add(text, sender, guid, code, craft, true) end
+    if code then add(text, sender, guid, code, craft, true, unclear) end
 end
 E.RegisterEvent("CHAT_MSG_WHISPER", function(text, sender, _, _, _, _, _, _, _, _, _, guid) R.Whispered(text, sender, guid) end)
 

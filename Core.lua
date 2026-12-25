@@ -9,7 +9,7 @@ local E = {}
 _G.Handyman = E
 ns.E = E
 
-E.VERSION = (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON, "Version")) or "0.11.2"
+E.VERSION = (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON, "Version")) or "0.12.0"
 E.ISSUES = "https://github.com/wouekk/Handyman-Forever/issues/new"          -- where Report.lua sends bugs
 
 local type, pairs, ipairs, pcall, tostring, tonumber = type, pairs, ipairs, pcall, tostring, tonumber
@@ -282,12 +282,11 @@ local DEFAULTS = {
     market = false,           -- join the live market: everybody chooses that for themselves
     rated = true,             -- others may give me stars
     jobPopups = true,         -- pop up posted jobs I can do, and lower bids than mine
-    talk = true,              -- whispers with customers in a window of their own
+    talk = true,              -- the whisper window comes back when a customer writes
     zone = true,              -- show my zone on the market
     offerBar = true,          -- the small bar with Advertise while open
     haveMats = true,          -- the last choice on a request: I bring the materials
     link = true,              -- put my clickable recipe list in the advert
-    inviteOnAccept = false,   -- the invite comes from its own button, once they answered
     stayOpen = false,         -- still open for work after a new login
     bar = {}, window = {}, popup = {}, rate = {}, talkWindow = {}, report = {}, advertWindow = {}, adSkip = {}, offerPos = {},
     minimap = { show = true, angle = 160 },
@@ -321,7 +320,7 @@ function E.InitDB()
         groups = {},          -- [service code] = { [spellID] = the heading it is under }
         jobs = {},            -- work taken on, kept over a /reload
         adverts = {},         -- [channel kind] = { text, from }: my own adverts
-        reply = "", open = false,
+        open = false,
         adSkip = {},          -- [service code] = true: not in the advert
         orders = {},          -- services I asked others for
         bids = {},            -- [customer key] = my bid on their job
@@ -337,6 +336,7 @@ function E.InitDB()
         end
     end
     E.char.advert = nil
+    E.P.inviteOnAccept, E.char.reply = nil, nil    -- Reply sent a ready-made whisper and an invite, until 0.11.2
     E.char.adFor, E.P.advertIn = nil, nil          -- one service, one channel, until 0.6.0
     -- until 0.4.0 a whole profession was on or off
     for _, o in pairs(E.char.offer) do

@@ -1,7 +1,8 @@
 -------------------------------------------------------------------------------
 --  Handyman / Talk.lua
 --  Whispers with customers and providers in a window of their own, one tab for
---  each player. The game's own chat still shows them too.
+--  each player. The game's own chat still shows them too. Handyman never
+--  writes a whisper: the box opens empty, and only Enter in it sends.
 --  The game's whisper tabs are not opened from here: when an addon does that,
 --  the chat window breaks as soon as it meets a protected message.
 -------------------------------------------------------------------------------
@@ -40,6 +41,13 @@ local function line(l)
 end
 
 local refresh
+-- I wrote to them
+local function sent(p)
+    local fn = p.onSent
+    p.onSent = nil
+    if fn then fn() end
+end
+
 local function add(p, mine, text)
     local l = { mine = mine, text = text, at = time(), p = p }
     p.at = GetTime()
@@ -63,6 +71,7 @@ local function heard(mine)
             p.class = E.Str(c) or p.class
         end
         add(p, mine, text)
+        if mine then sent(p) end          -- also from the game's own chat
         -- somebody I'm already talking to brings the window back
         if not mine and p.open and E.P.talk and win and not win:IsShown() then win:Show(); refresh() end
     end
@@ -73,9 +82,17 @@ E.RegisterEvent("CHAT_MSG_WHISPER_INFORM", heard(true))
 -------------------------------------------------------------------------------
 --  The window
 -------------------------------------------------------------------------------
+-- What is in the box belongs to the tab it was written in
+local function stash()
+    local p = people[current or ""]
+    if p then p.draft = win.box:GetText() end
+end
+
 local function select(key)
+    stash()
     current = key
     local p = people[key]
+    win.box:SetText(p.draft or "")
     p.new = nil
     win.log:Clear()
     for _, l in ipairs(p.lines) do win.log:AddMessage(line(l)) end
@@ -86,12 +103,15 @@ local function closeTab(key)
     for i, k in ipairs(tabs) do
         if k == key then
             table.remove(tabs, i)
-            people[k].open = nil
+            local p = people[k]
+            p.open, p.draft, p.onSent = nil, nil, nil
             break
         end
     end
-    if #tabs == 0 then current = nil; win:Hide()
-    elseif current == key then select(tabs[1]) else refresh() end
+    if current ~= key then refresh() return end
+    current = nil
+    win.box:SetText("")
+    if #tabs == 0 then win:Hide() else select(tabs[1]) end
 end
 
 local function build()
@@ -143,9 +163,13 @@ local function build()
     win.box = T.Field(win, 384, 32, "Write a whisper, Enter sends it")
     win.box:SetPoint("BOTTOMLEFT", 18, 14)
     win.box:SetMaxLetters(240)
+    -- the only place a whisper leaves from
     win.box:SetScript("OnEnterPressed", function(self)
         local text, p = self:GetText(), people[current or ""]
-        if text:find("%S") and p then E.Whisper(p.addr, text); self:SetText("") else self:ClearFocus() end
+        if not p or not text:find("%S") then self:ClearFocus() return end
+        E.Whisper(p.addr, text)
+        self:SetText("")
+        sent(p)
     end)
 end
 
@@ -166,21 +190,24 @@ function refresh()
     win.about:SetText(p and ("|cff%s%s|r%s"):format(E.ClassHex(p.class), p.name, p.about and ", " .. p.about or "") or "")
 end
 
--- d: a customer, job, order or bid. about: what it is about
-function K.Open(d, about)
-    if not E.P.talk or d.demo then return end
+-- d: a customer, job, order or bid. about: what it is about. onSent: the box is
+-- ready for me to write, and this runs once I sent them something.
+function K.Open(d, about, onSent)
+    if d.demo then return end
     if not win then build() end
     local p = person(d.key, d.addr, d.name)
     p.class, p.about = d.class or p.class, about or p.about
     -- a customer whose line came before this window knew them
     if #p.lines == 0 and d.whisper and d.text then p.lines[1] = { text = d.text, at = d.at or time(), p = p } end
     if not p.open then
-        if #tabs >= TABS then people[table.remove(tabs, 1)].open = nil end
+        if #tabs >= TABS then closeTab(tabs[1]) end
         tabs[#tabs + 1] = p.key
         p.open = true
     end
     win:Show()
     win:Raise()
+    p.onSent = onSent or p.onSent
     select(p.key)
+    if onSent then win.box:SetFocus() end
 end
 E.On("LOGIN", function() T.OnAccent(function() if current and win:IsShown() then select(current) end end) end)

@@ -412,11 +412,11 @@ end
 function M.Ask(row, note)
     local d = row.who
     note = N.Word(note or "", 100)
-    if row.chat then           -- no Handyman there: an ordinary whisper
-        E.Whisper(d.addr, ("Hi! I'm looking for %s. Are you still selling?"):format(S.byCode[row.code].name:lower()))
-        E.Talk.Open(d, S.byCode[row.code].name)
-        d.asked = true
-        changed()
+    if row.chat then           -- no Handyman there: a whisper, which I send myself
+        E.Talk.Open(d, S.byCode[row.code].name, function()
+            d.asked = true
+            changed()
+        end)
         return
     end
     if not d.demo then

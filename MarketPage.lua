@@ -145,7 +145,7 @@ local function makeRow(parent)
             if o.chat then t:AddLine(o.text, 1, 1, 1, true) end
             if o.recipe and o.recipe > 0 then t:AddLine(S.Label(o.code, o.recipe), 0.94, 0.78, 0.41) end
             t:AddLine(starsLine(o.who.key, "s"), 0.73, 0.68, 0.62)
-            if o.chat then t:AddLine("Seen in public chat. No Handyman there, so this whispers them.", 0.73, 0.68, 0.62, true) end
+            if o.chat then t:AddLine("Seen in public chat. No Handyman there, so you whisper them yourself.", 0.73, 0.68, 0.62, true) end
             if o.rival then t:AddLine("Go lower sets your price to " .. E.Money(M.Under(o.rival) or 1) .. ".", 0.94, 0.78, 0.41, true) end
         elseif it.job then
             t:AddLine(it.job.name)

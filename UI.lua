@@ -66,13 +66,16 @@ local function customerRow(parent)
     r.show:SetPoint("RIGHT", r.yes, "LEFT", -4, 0)
     r.talk = T.IconButton(r, "whisper", 28, function()
         local d = r.item.job or r.item.lead
-        E.Talk.Open(d, r.item.job and J.Title(d) or d.guess or S.byCode[d.code].name)
+        E.Talk.Open(d, not d.unclear and J.What(d) or nil)
     end, "Open the whisper window.")
     r:SetScript("OnClick", function(self)
         if self.item.lead then R.Hide(self.item.lead) end
     end)
     T.Hover(r, r.no, r.yes, r.show, r.talk)
     T.Tip(r.no, function(_, t) t:AddLine(r.item.job and "Drop this job" or "Skip this player", 1, 1, 1) end)
+    T.Tip(r.yes, function(_, t)
+        t:AddLine(r.item.job and "Finished: moves the job and its gold to History." or "Opens a whisper to them. You write it.", 1, 1, 1, true)
+    end)
     T.Tip(r, function(self, t)
         local d = self.item.job or self.item.lead
         t:AddLine(d.name)
@@ -80,7 +83,6 @@ local function customerRow(parent)
         local avg, n = E.Stars.Of(d.key, "b")
         if avg then t:AddLine(("As a customer: %.1f stars (%d)"):format(avg, n), 0.73, 0.68, 0.62) end
         if self.item.lead then
-            t:AddLine("Reply whispers: " .. J.ReplyText(d), 0.94, 0.78, 0.41, true)
             t:AddLine("Right-click: never show this player again.", 0.6, 0.56, 0.5)
         end
     end)
@@ -93,10 +95,10 @@ local function fillCustomer(r, it)
     r.wash:SetShown(job and true or false)
     r.mark:SetShown(job and true or false)
     r.show:SetShown(job and true or false)
-    r.talk:SetShown(E.P.talk and not d.demo)
+    r.talk:SetShown(not d.demo)
     r.talk:SetPoint("RIGHT", job and r.show or r.yes, "LEFT", -2, 0)
-    r.icon:SetTexture(S.byCode[d.code].icon)
-    r.name:SetText(("|cff%s%s|r  %s"):format(E.ClassHex(d.class), d.name, job and J.Title(d) or d.guess or S.byCode[d.code].name))
+    r.icon:SetTexture(J.Icon(d))
+    r.name:SetText(("|cff%s%s|r  %s"):format(E.ClassHex(d.class), d.name, J.What(d)))
     if job then
         r.sub:SetText(d.paid > 0 and ("|cfff0c869Paid " .. E.Money(d.paid) .. "|r") or ("Taken, " .. (d.price > 0 and E.Money(d.price) or "for a tip")))
         r.yes:SetLabel("Done")
@@ -104,7 +106,7 @@ local function fillCustomer(r, it)
     else
         r.sub:SetText(("|cff8e8474%s %s|r  %s"):format(d.won and "Won, " .. E.Money(d.price) or d.market and "Market" or d.whisper and "Whisper" or "Chat", E.Ago(d.at), d.text))
         r.yes:SetLabel("Reply")
-        r.f1, r.f2 = function() J.Take(d) end, function() R.Drop(d) end
+        r.f1, r.f2 = function() J.Reply(d) end, function() R.Drop(d) end
     end
 end
 
@@ -396,14 +398,13 @@ local function buildSettings(page)
     switch("Pop up new requests and lower bids", "Requests you can do, and players who bid under you.", "jobPopups")
     switch("Show my zone", nil, "zone")
     switch("Let others rate me", "When off, other Handyman users drop your stars and can't give new ones.", "rated", function() E.Fire("SWITCH_RATED") end)
-    switch("Whisper window", "Talks with customers get their own window with tabs.", "talk")
+    switch("Whisper window", "Comes back by itself when a customer writes to you again.", "talk")
 
     group("Finding customers")
     switch("Read public chat", "Lists players who ask for something you offer.", "readChat")
     switch("Read whispers while open", "Whispers that name your service, and any first whisper soon after an advert.", "readWhispers")
     switch("Pop up new customers", nil, "popups")
     switch("Play a sound", nil, "sound")
-    switch("Invite when I reply", "When off, invite from the job bar or the whisper window once they answer.", "inviteOnAccept")
     local hidden = row("Hidden players", "Right-click a customer to hide them for good.")
     set.hidden = T.Button(hidden, "Show again", 104, 28, function() wipe(E.db.hidden); UI.Refresh() end)
     set.hidden:SetPoint("RIGHT", -16, 0)
@@ -414,7 +415,6 @@ local function buildSettings(page)
     switch("Stay open after I log in again", nil, "stayOpen")
     local advert = row("My own advert", "Handyman writes it from your services and prices. You can change it.")
     T.Button(advert, "Edit", 104, 28, function() E.AdvertEdit.Open() end):SetPoint("RIGHT", -16, 0)
-    field("My own reply", "{what} and {price} are filled in for you.", "reply")
 
     group("Look")
     local size = row("Window size")

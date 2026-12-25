@@ -15,7 +15,7 @@ J.KEEP = 3600          -- jobs survive a /reload for this long
 local function changed() E.Fire("JOBS") end
 
 -- "Enchant Weapon - Crusader" / "Enchanting"
-function J.Title(job) return job.what or S.byCode[job.code].name end
+function J.Title(job) return J.What(job) end
 
 function J.List() return E.char.jobs end
 function J.Current() return E.char.jobs[1] end
@@ -77,7 +77,7 @@ end
 local function add(o)
     local job = {
         key = o.key, addr = o.addr, name = o.name, class = o.class, code = o.code, what = o.guess, recipe = o.recipe, recipes = o.recipes, text = o.text or "",
-        price = o.price or S.Price(o.code, o.recipe), market = o.market, at = time(), paid = 0, demo = o.demo,
+        price = o.price or S.Price(o.code, o.recipe), market = o.market, at = time(), paid = 0, demo = o.demo, unclear = o.unclear,
     }
     table.insert(E.char.jobs, job)
     J.HearPlace(job, job.text, true)
@@ -85,32 +85,25 @@ local function add(o)
     return job
 end
 
--- What the Reply button whispers. {what} and {price} are filled in.
-function J.ReplyText(row)
-    local price = row.price or S.Price(row.code, row.recipe)
-    local priceText = price > 0 and E.Money(price) or "tips welcome"
-    local what = row.guess or S.byCode[row.code].name:lower()
-    local text = E.char.reply ~= "" and E.char.reply or "Hi! I can do {what} for you, {price}. Sending an invite."
-    if E.char.reply == "" and not E.P.inviteOnAccept then text = "Hi! I can do {what} for you, {price}." end
-    if E.char.reply == "" and row.code == "tp" then
-        text = "Hi! I come to you and open your portal, {price}. Please wait in an inn or city, I need you in my group."
-        if not select(2, S.Guess("po", row.text or "")) then text = text .. " Where do you want to go?" end
-    end
-    local fill = { what = what, price = priceText }
-    return (text:gsub("{(%a+)}", fill))
-end
+-- What they want, in words, and its picture
+function J.What(d) return d.unclear and "Not clear yet" or d.what or d.guess or S.byCode[d.code].name end
+function J.Icon(d) return d.unclear and "Interface\\Icons\\INV_Misc_QuestionMark" or S.byCode[d.code].icon end
 
--- A lead becomes a job: one whisper and one invite, from my click
+-- A lead becomes a job
 function J.Take(row)
     if J.Find(row.key) then return end
-    if not row.demo then
-        E.Whisper(row.addr, J.ReplyText(row))
-        E.Talk.Open(row, row.guess or S.byCode[row.code].name)
-        if E.P.inviteOnAccept and not E.InGroupWith(row.key) then E.Invite(row.addr) end
-    end
     local job = add(row)
     if row.market and not row.demo then E.Net.Send(E.Net.Pack("Y", job.price), row.addr) end
     E.Reader.Drop(row, true)
+end
+
+-- The Reply button. It says nothing for me: an empty whisper opens, and the job
+-- starts once I wrote to them.
+function J.Reply(row)
+    if row.demo then J.Take(row) return end
+    E.Talk.Open(row, not row.unclear and J.What(row) or nil, function()
+        if E.Reader.wanted[row.id] == row then J.Take(row) end
+    end)
 end
 
 -- From the invite buttons
@@ -131,8 +124,18 @@ function J.TakeTarget()
     add({ key = key, addr = name, name = name, class = E.Str(class), code = first.code })
 end
 
+-- An unclear wish, now that I know the service
+function J.Clear(job, code, text)
+    job.unclear, job.code, job.text = nil, code, text or job.text
+    job.what, job.recipe = S.Guess(code, job.text)
+    if job.price == 0 then job.price = S.Price(code, job.recipe) end
+    J.HearPlace(job, job.text, true)
+    changed()
+end
+
 -- The next service of mine, when the guess was wrong
 function J.NextService(job)
+    if job.unclear then J.Clear(job, job.code) return end
     if job.code == "tp" then            -- first through my portals, then on to the next service
         local ids, i = S.Order("po", (function(t) for id in pairs(E.char.recipes.po or {}) do t[#t + 1] = id end return t end)({})), 0
         for n, id in ipairs(ids) do if id == job.dest then i = n end end
@@ -163,7 +166,7 @@ end
 function J.Done(job)
     if remove(job) and not job.demo then
         if job.market then E.Net.Send("F", job.addr) end
-        J.Remember({ side = "work", code = job.code, what = J.Title(job), who = job.name, key = job.key, paid = job.paid or 0, traded = job.traded })
+        J.Remember({ side = "work", code = job.code, what = job.unclear and "Other service" or J.Title(job), who = job.name, key = job.key, paid = job.paid or 0, traded = job.traded })
         E.Bar.Rate(job, "b")
     end
     changed()
