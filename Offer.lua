@@ -147,9 +147,11 @@ function O.Linked(text, noLink)
     end))
 end
 
--- Handyman's line as text that can be edited
+-- Handyman's line as text that can be edited. Where nothing I offer belongs in
+-- that channel, all I offer: there is always something to start from.
 function O.Editable(place)
-    return (O.Auto(false, place):gsub("|c.-|H.-|h(.-)|h|r", "%1"))
+    local line = O.Auto(false, place)
+    return ((line ~= "" and line or O.Auto(false)):gsub("|c.-|H.-|h(.-)|h|r", "%1"))
 end
 
 -- An empty text, or the one Handyman writes anyway, is no text of my own

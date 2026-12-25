@@ -11,7 +11,7 @@ local T, O = E.Theme, E.Offer
 local A = {}
 E.AdvertEdit = A
 
-local W, H, PAD = 500, 286, 24
+local W, H, PAD = 500, 314, 24
 local win, place
 local drafts = {}            -- [kind] = what is written but not saved yet
 
@@ -56,6 +56,7 @@ end
 local function fill()
     local own = O.Own(place)
     win.text:SetText(drafts[place.kind] or own and own.text or O.Editable(place))
+    win.text:SetCursorPosition(0)
     refresh()
 end
 
@@ -87,7 +88,7 @@ local function build()
     end, "quiet", "swap")
     win.other:SetPoint("RIGHT", win.close, "LEFT", -6, 0)
 
-    win.text = T.Area(win, W - PAD * 2, 92)
+    win.text = T.Area(win, W - PAD * 2, 120)
     win.text.frame:SetPoint("TOPLEFT", PAD, -88)
     win.text:SetMaxBytes(O.MAX + 1)            -- the game counts one more for the end
     win.text:HookScript("OnTextChanged", function(self, typed)
@@ -96,9 +97,9 @@ local function build()
     end)
     win.text:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)      -- a chat line has no breaks
     win.note = T.Wrap(T.Text(win, "cap", "faint"), W - PAD * 2 - 80, 2)
-    win.note:SetPoint("TOPLEFT", PAD, -188)
+    win.note:SetPoint("TOPLEFT", PAD, -216)
     win.count = T.Text(win, "cap", "faint", "RIGHT")
-    win.count:SetPoint("TOPRIGHT", -PAD, -188)
+    win.count:SetPoint("TOPRIGHT", -PAD, -216)
 
     win.auto = T.Button(win, "Use Handyman's text", nil, 32, function()
         drafts[place.kind] = O.Editable(place)
@@ -119,6 +120,11 @@ local function build()
 end
 
 function A.Open()
+    if #E.Services.Offered() == 0 then
+        E.Print("Switch on at least one service first.")
+        E.UI.Show("services")
+        return
+    end
     if not win then build() end
     if win:IsShown() then win:Raise() return end
     place = O.Place() or places()[1]

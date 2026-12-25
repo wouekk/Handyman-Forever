@@ -1,5 +1,8 @@
 # Handyman changelog
 
+## 0.11.1 - 2026-12-25
+- Fixed: Edit text opened an empty box. It now opens with the advert in it. The boxes in Report a problem had the same fault.
+
 ## 0.11.0 - 2026-12-25
 - Request a service has a switch for "I have the materials", for enchanting and the other crafts. It starts on and remembers your last choice. Players who can do it see it on your request.
 - Clearer menu names: Work is now Customers, and Services is now My services.

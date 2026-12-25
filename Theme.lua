@@ -761,7 +761,11 @@ function T.Scroll(parent)
     sb:SetScript("OnValueChanged", function(_, v) sf:SetVerticalScroll(v) end)
     function sf:SetTall(h)
         self.body:SetSize(self:GetWidth(), h)
-        local over = max(0, h - self:GetHeight())
+        if self.UpdateScrollChildRect then self:UpdateScrollChildRect() end
+        self:SetOver(h - self:GetHeight())
+    end
+    function sf:SetOver(over)              -- how much of it is out of sight
+        over = max(0, over)
         sb:SetMinMaxValues(0, over)
         sb:SetShown(over > 0)
         self.over = over
@@ -777,8 +781,10 @@ function T.Scroll(parent)
     return sf
 end
 
--- A text field of several lines that scrolls. Place it by its .frame
-function T.Area(parent, width, height, hint)
+-- A text field of several lines. Place it by its .frame. scrolls: for texts
+-- longer than the box. The edit box is then the scroll child itself: inside
+-- another frame that scrolls, the game shows no text in it and gives it no clicks.
+function T.Area(parent, width, height, hint, scrolls)
     local f = CreateFrame("Frame", nil, parent)
     f:SetSize(width, height)
     round(f, "well", 0.85, -1)
@@ -786,9 +792,9 @@ function T.Area(parent, width, height, hint)
     local lit = edge(f, "accent", 1, 1)
     lit:SetAlpha(0)
     T.OnAccent(function(r, g, b) lit:SetColor({ r, g, b }, 0.9) end)
-    local sf = T.Scroll(f)
-    sf:SetPoint("TOPLEFT", 10, -8); sf:SetPoint("BOTTOMRIGHT", -18, 8)
-    local eb = CreateFrame("EditBox", nil, sf.body)
+    local sf = scrolls and T.Scroll(f)
+    if sf then sf:SetPoint("TOPLEFT", 10, -8); sf:SetPoint("BOTTOMRIGHT", -18, 8) end
+    local eb = CreateFrame("EditBox", nil, sf or f)
     eb.frame = f
     eb:SetMultiLine(true)
     eb:SetAutoFocus(false)
@@ -800,24 +806,34 @@ function T.Area(parent, width, height, hint)
     end
     track(eb, "body")
     T.Color(eb, "text")
-    eb:SetPoint("TOPLEFT")
-    eb:SetWidth(width - 28)
+    if sf then
+        sf.body:Hide()
+        sf.body = eb
+        eb:SetWidth(width - 28)            -- its height follows the text
+        sf:SetScrollChild(eb)
+        sf:SetOver(0)
+    else
+        eb:SetPoint("TOPLEFT", 10, -8); eb:SetPoint("BOTTOMRIGHT", -10, 8)
+        eb:SetJustifyV("TOP")
+    end
     eb.hint = T.Text(f, "body", "faint")
     eb.hint:SetPoint("TOPLEFT", 10, -8)
     eb.hint:SetText(hint or "")
-    local function fit() sf:SetTall(eb:GetHeight()) end
-    eb:SetScript("OnTextChanged", function(self) self.hint:SetShown(self:GetText() == ""); fit() end)
-    eb:SetScript("OnSizeChanged", fit)
-    eb:SetScript("OnCursorChanged", function(_, _, y, _, h)      -- keeps the line being written in view
-        local top, tall, at = -y, sf:GetHeight(), sf:GetVerticalScroll()
-        if top < at then sf:To(top) elseif top + h > at + tall then sf:To(top + h - tall) end
-    end)
+    eb:SetScript("OnTextChanged", function(self) self.hint:SetShown(self:GetText() == "") end)
+    if sf then
+        sf:SetScript("OnScrollRangeChanged", function(self, _, y) self:SetOver(y or 0) end)
+        eb:SetScript("OnCursorChanged", function(_, _, y, _, h)      -- keeps the line being written in view
+            local top, tall, at = -y, sf:GetHeight(), sf:GetVerticalScroll()
+            if top < at then sf:To(top) elseif top + h > at + tall then sf:To(top + h - tall) end
+        end)
+        sf:EnableMouse(true)
+        sf:SetScript("OnMouseDown", function() eb:SetFocus() end)
+    end
     eb:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
     eb:HookScript("OnEditFocusGained", function() fade(lit, 1) end)
     eb:HookScript("OnEditFocusLost", function() fade(lit, 0) end)
     f:EnableMouse(true)
     f:SetScript("OnMouseDown", function() eb:SetFocus() end)
-    fit()
     return eb
 end
 
