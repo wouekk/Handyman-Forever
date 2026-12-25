@@ -1,5 +1,10 @@
 # Handyman changelog
 
+## 0.14.0 - 2026-12-25
+- My services has a refresh button that reads your recipes again. It opens the profession for a moment. Your switches and prices stay.
+- A recipe you learn shows up in My services right away, without opening the profession.
+- My services now says "8 offered" instead of "8 on".
+
 ## 0.13.0 - 2026-12-25
 - Offers on the Market page now show one row per player, for example "You: 3 services". Click a player to unfold everything they offer, with prices and Ask.
 - "Show more" makes the window taller when the list doesn't fit, as far as your screen goes. "Show less" brings it back.

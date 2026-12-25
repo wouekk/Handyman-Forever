@@ -49,6 +49,13 @@ local function knows(id)
     return C_SpellBook and E.Plain(E.Call(C_SpellBook.IsSpellKnown, id)) and true or false
 end
 
+-- A recipe is no spell of the spellbook. Without the profession window a "no"
+-- can also mean "not loaded yet", so only a "yes" counts.
+local function learned(id)
+    local info = C_TradeSkillUI and E.Call(C_TradeSkillUI.GetRecipeInfo, id)
+    return type(info) == "table" and E.Plain(info.learned) and true or false
+end
+
 -------------------------------------------------------------------------------
 --  What this character can do: S.mine[code] = { rank, max }
 -------------------------------------------------------------------------------
@@ -113,7 +120,7 @@ function S.Scan()
     if mine.en then       -- enchants the game already tells about without the window
         local list = E.char.recipes.en or {}
         for _, e in ipairs(E.Enchants.list) do
-            if not list[e.id] and knows(e.id) then list[e.id] = S.SpellName(e.id) end
+            if not list[e.id] and (knows(e.id) or learned(e.id)) then list[e.id] = S.SpellName(e.id) end
         end
         if next(list) then E.char.recipes.en = list end
     end
@@ -371,6 +378,16 @@ local function openService()
     end
 end
 
+local asked                                   -- the profession S.Reread opened: { s, had, done, close }
+local function finish(ok)
+    local a = asked
+    asked = nil
+    if ok and a.close then E.Call(C_TradeSkillUI.CloseTradeSkill) end
+    local new = 0
+    for id in pairs(E.char.recipes[a.s.code] or {}) do if not a.had[id] then new = new + 1 end end
+    a.done(ok, new)
+end
+
 function S.ReadRecipes()
     local s = openService()
     if not s or not S.mine[s.code] then return end
@@ -400,6 +417,43 @@ function S.ReadRecipes()
     E.char.recipes[s.code], E.char.groups[s.code] = found, groups
     if first then E.Print("%s: %d recipes read. Choose what you offer under My services.", s.name, n) end
     E.Fire("SERVICES")
+    if asked and asked.s == s then finish(true) end
+end
+
+-- Reads a profession again, from my click: opens its window, reads it, and closes
+-- it if it was not open before. Switches and prices are kept apart from the
+-- recipes, so they stay. done(ok, how many are new); ok is false when the game
+-- did not open it.
+function S.Reread(code, done)
+    local s = S.byCode[code]
+    if asked then return end
+    if InCombatLockdown() then E.Print("Not in combat. Try again after the fight.") return end
+    S.Scan()
+    if not s.line or S.Single(code) then done(true, 0) return end
+    local f = ProfessionsFrame
+    local a = { s = s, had = {}, done = done, close = not (f and f:IsShown()) }
+    for id in pairs(E.char.recipes[code] or {}) do a.had[id] = true end
+    asked = a
+    if not a.close and openService() == s then S.ReadRecipes() end
+    if asked ~= a then return end
+    E.Call(C_TradeSkillUI and C_TradeSkillUI.OpenTradeSkill, s.line)
+    for _, wait in ipairs({ 1.5, 2.5 }) do C_Timer.After(wait, function() if asked == a then S.ReadRecipes() end end) end
+    C_Timer.After(3, function() if asked == a then finish(false) end end)
+end
+
+-- A recipe learned just now goes on the list at once, window or not
+local function learnedNow(id)
+    id = E.Num(id)
+    if not id or not E.char then return end
+    local info = C_TradeSkillUI and E.Call(C_TradeSkillUI.GetProfessionInfoByRecipeID, id)
+    local s = type(info) == "table" and (S.byLine[E.Num(info.professionID) or 0] or S.byLine[E.Num(info.parentProfessionID) or 0])
+        or E.Enchants.byId[id] and S.byCode.en
+    local list = s and S.mine[s.code] and E.char.recipes[s.code]
+    if not list or list[id] then return end          -- a profession never read is read whole, on opening
+    list[id] = S.SpellName(id)
+    if not list[id] then return end
+    E.Print("%s is new in My services%s.", S.Label(s.code, id), S.IsOn(s.code, id) and ", and on offer" or "")
+    E.Fire("SERVICES")
 end
 
 local pending
@@ -410,7 +464,7 @@ local function later()
 end
 E.RegisterEvent("TRADE_SKILL_SHOW", later)
 E.RegisterEvent("TRADE_SKILL_LIST_UPDATE", later)
-E.RegisterEvent("NEW_RECIPE_LEARNED", later)
+E.RegisterEvent("NEW_RECIPE_LEARNED", function(id) learnedNow(id); later() end)
 
 -------------------------------------------------------------------------------
 --  Matching words to recipes

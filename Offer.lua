@@ -283,7 +283,7 @@ function O.ServiceMenu()
     local out, list = {}, S.Offered()
     local function on(s) return O.InAdvert(s.code) end
     for i, s in ipairs(list) do
-        out[i] = { label = s.name, note = #S.OnList(s.code) .. " on", on = on(s), click = function()
+        out[i] = { label = s.name, note = #S.OnList(s.code) .. " offered", on = on(s), click = function()
             if on(s) and only(list, on) then return end
             E.char.adSkip[s.code] = on(s) or nil
             E.Fire("OPEN")

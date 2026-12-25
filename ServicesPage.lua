@@ -12,6 +12,7 @@ local P = {}
 E.ServicesPage = P
 
 local ui, now, all = {}, nil, false
+local note = {}                -- what Refresh found: { code, text }, for a few seconds
 local LEFT, ROW, TOP = 150, 36, 52
 
 -- "class", or a profession's code
@@ -162,6 +163,22 @@ local function fillRow(r, it)
     end
 end
 
+local function say(code, text)
+    local mine = { code = code, text = text }
+    note = mine
+    P.Refresh()
+    C_Timer.After(5, function() if note == mine then note = {}; E.UI.Refresh() end end)
+end
+
+local function reread()
+    local code, name = now, ui.sec.name
+    if code == "class" then S.Scan(); say(code, "Up to date.") return end
+    S.Reread(code, function(ok, new)
+        say(code, not ok and "Open " .. name .. " yourself to read it." or new == 0 and "Up to date, nothing new."
+            or "Up to date, " .. new .. " new.")
+    end)
+end
+
 function P.Build(page)
     ui.left = CreateFrame("Frame", nil, page)
     ui.left:SetPoint("TOPLEFT"); ui.left:SetPoint("BOTTOMLEFT")
@@ -177,11 +194,17 @@ function P.Build(page)
     ui.headName:SetPoint("TOPLEFT", 14, -7)
     ui.headSub = T.Text(ui.head, "cap", "faint")
     ui.headSub:SetPoint("TOPLEFT", 14, -25)
+    ui.headSub:SetPoint("RIGHT", -92, 0)
     ui.master = T.Switch(ui.head, function() return ui.sec ~= nil and not isOff(ui.sec) end, function(v)
         for _, s in ipairs(ui.sec.services) do S.TurnOff(s.code, not v) end
         O.Changed()
     end)
     ui.master:SetPoint("RIGHT", -14, 0)
+    ui.reread = T.IconButton(ui.head, "refresh", 28, reread, function()
+        return now == "class" and "Look again at what you have learned."
+            or ("Read your recipes again. Opens %s for a moment. Your switches and prices stay."):format(ui.sec and ui.sec.name or "it")
+    end)
+    ui.reread:SetPoint("RIGHT", ui.master, "LEFT", -10, 0)
     ui.search = T.Field(f, 136, 28, "Search")
     ui.search:SetPoint("TOPLEFT", 0, -TOP)
     ui.search:HookScript("OnTextChanged", function(self) if self:HasFocus() then P.List() end end)
@@ -264,7 +287,7 @@ function P.Refresh()
             b.icon:SetTexture(d.icon)
             b.name:SetText(d.name)
             local n = onCount(d)
-            b.sub:SetText((d.rank and d.rank > 0 and d.rank .. ", " or "") .. (isOff(d) and canSwitch(d) and "off" or n == 0 and "none on" or n .. " on"))
+            b.sub:SetText((d.rank and d.rank > 0 and d.rank .. ", " or "") .. (isOff(d) and canSwitch(d) and "off" or n == 0 and "0 offered" or n .. " offered"))
             T.Color(b.name, d.code == now and "text" or "dim")
             b.bar:SetShown(d.code == now)
         end
@@ -275,8 +298,8 @@ function P.Refresh()
     ui.master:SetShown(canSwitch(sec))
     ui.master:Refresh()
     ui.headName:SetText("Offer " .. sec.name)
-    ui.headSub:SetText(not canSwitch(sec) and "Nothing learned yet." or off and "Off. Your choices and prices below are kept."
-        or n == 0 and "Nothing is switched on below yet." or n .. " on")
+    ui.headSub:SetText(note.code == sec.code and note.text or not canSwitch(sec) and "Nothing learned yet." or off and "Off. Your choices and prices below are kept."
+        or n == 0 and "Nothing offered yet. Switch it on below." or n .. " offered")
     ui.list:SetAlpha(off and 0.5 or 1)
     local craft = sec.code ~= "class"
     ui.base:SetShown(craft); ui.baseText:SetShown(craft)
