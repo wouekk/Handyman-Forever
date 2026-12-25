@@ -9,7 +9,7 @@ local E = {}
 _G.Handyman = E
 ns.E = E
 
-E.VERSION = (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON, "Version")) or "0.12.0"
+E.VERSION = (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON, "Version")) or "0.12.1"
 E.ISSUES = "https://github.com/wouekk/Handyman-Forever/issues/new"          -- where Report.lua sends bugs
 
 local type, pairs, ipairs, pcall, tostring, tonumber = type, pairs, ipairs, pcall, tostring, tonumber
@@ -367,11 +367,11 @@ SlashCmdList["HANDYMAN"] = function(msg)
         E.UI.Toggle()
     elseif cmd == "open" or cmd == "close" then
         E.Offer.SetOpen(cmd == "open")
-    elseif cmd == "ad" then
+    elseif cmd == "post" or cmd == "ad" then
         E.Offer.Advertise()
     elseif cmd == "bar" then
         E.Offer.ShowBar(not E.P.offerBar)
-        E.Print(E.P.offerBar and "The advert bar shows while you are open." or "The advert bar is hidden.")
+        E.Print(E.P.offerBar and "The offer bar shows while you are open." or "The offer bar is hidden.")
     elseif cmd == "report" then
         E.Report.Open()
     elseif cmd == "test" then
@@ -381,6 +381,6 @@ SlashCmdList["HANDYMAN"] = function(msg)
             #E.Services.Offered(), E.Net.state, E.Market.Players(),
             E.lastError and (", last error: " .. E.lastError) or "")
     else
-        E.Print("/handy, /handy ad, /handy open, /handy close, /handy bar, /handy status, /handy report, /handy test, /handy test clear")
+        E.Print("/handy, /handy post, /handy open, /handy close, /handy bar, /handy status, /handy report, /handy test, /handy test clear")
     end
 end

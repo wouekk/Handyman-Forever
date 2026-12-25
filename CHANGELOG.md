@@ -1,7 +1,10 @@
 # Handyman changelog
 
+## 0.12.1 - 2026-12-25
+- Buttons, messages and settings now say "offer" and "post" instead of "advert" and "advertise". `/handy post` posts your offer; `/handy ad` still works.
+
 ## 0.12.0 - 2026-12-25
-- Handyman never writes a whisper for you any more. Reply opens an empty whisper, you write it, and the job starts once you send it. Whisper on the Market page works the same way. Your advert is the only text Handyman writes.
+- Handyman never writes a whisper for you any more. Reply opens an empty whisper, you write it, and the job starts once you send it. Whisper on the Market page works the same way. The offer you post is the only text Handyman writes.
 - "My own reply" and "Invite when I reply" are gone from Settings. Invite players with the button in the whisper window or on the job bar.
 - When a whisper doesn't say which service it is about, Handyman says so and no longer guesses.
 - Popups ignore clicks for a moment after they appear, so you can't press one by accident.

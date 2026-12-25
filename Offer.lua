@@ -242,13 +242,13 @@ O.WaitIn = wait
 function O.Posted() return GetTime() - lastPost < O.GAP end
 function O.JustAdvertised() return GetTime() - lastPost < 600 end
 
--- "Advertise", or with more channels the one that comes next
+-- "Post offer", or with more channels the one that comes next
 function O.Label()
     local p, n = O.Place()
-    return p and n > 1 and "Post in " .. p.name or "Advertise"
+    return p and n > 1 and "Post in " .. p.name or "Post offer"
 end
 
-O.NOWHERE = "Adverts are only allowed in Trade chat. Go to a city, and tick Trade here."
+O.NOWHERE = "Offers are only allowed in Trade chat. Go to a city, and tick Trade here."
 
 -- Called from a click only. p: a channel from O.Queue()
 function O.Post(p)
@@ -295,8 +295,8 @@ end
 function O.PlaceMenu()
     local out, list = {}, O.Places()
     for i, p in ipairs(list) do
-        out[i] = { label = p.name, on = O.InPlace(p), dead = not p.kind, note = not p.kind and "No adverts" or nil,
-            tip = not p.kind and "Blizzard only allows adverts in Trade chat, and in the services channel where there is one."
+        out[i] = { label = p.name, on = O.InPlace(p), dead = not p.kind, note = not p.kind and "No offers" or nil,
+            tip = not p.kind and "Blizzard only allows offers in Trade chat, and in the services channel where there is one."
                 or p.kind == "services" and "For portals, food, summons and lockpicking."
                 or services and "For professions. Portals and other class services go to Services." or nil,
             click = function()
@@ -339,7 +339,7 @@ local function build()
     bar.open:SetPoint("LEFT", bar.ad, "RIGHT", 6, 0)
     bar.close = T.IconButton(bar, "close", 22, function()
         O.ShowBar(false)
-        E.Print("The advert bar is hidden, you are still open. Show it again on the Post offer page, or with /handy bar.")
+        E.Print("The offer bar is hidden, you are still open. Show it again on the Post offer page, or with /handy bar.")
     end, "Hide this bar. You stay open for work.")
     bar.close:SetPoint("RIGHT", -6, 0)
 end
