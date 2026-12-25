@@ -19,7 +19,7 @@ Works with every player on your realm through normal chat and whispers — no on
 * **Keep whispers in order.** Each customer gets a tab in a separate whisper window.
 * **See what you earned.** History keeps your finished jobs, today's gold, and the last seven days.
 
-<img src="art/page/feature-services.jpg" width="100%" alt="Sell by the recipe: the Services page">
+<img src="art/page/feature-services.jpg" width="100%" alt="Sell by the recipe: the My services page">
 
 <p align="center">
   <img src="art/page/feature-popups.jpg" width="49%" alt="From whisper to paid in a few clicks: the popups and the job bar">
@@ -29,17 +29,17 @@ Works with every player on your realm through normal chat and whispers — no on
 ## If you buy
 
 * **Compare offers.** See who offers what, for how much, in which zone, and with how many stars.
-* **Post a job.** Say what you need and the most you'll pay. Players bid lower, and you pick one.
+* **Request a service.** Say what you need and the most you'll pay. Players bid lower, and you pick one.
 * **Search a recipe** to find the players who can make it.
 
 <p align="center">
   <img src="art/page/feature-market.jpg" width="49%" alt="See who offers what, right now: the Market page">
-  <img src="art/page/feature-bids.jpg" width="49%" alt="Post a job and leave the rest to the market: bids on a job">
+  <img src="art/page/feature-bids.jpg" width="49%" alt="Request a service and leave the rest to the market: bids on a request">
 </p>
 
 ## The live market
 
-The live market connects Handyman users with each other. It is **off until you join it**. When you join, other Handyman users can see your name, class, zone, offers, jobs, bids, and stars. You can hide your zone or leave at any time in Settings.
+The live market connects Handyman users with each other. It is **off until you join it**. When you join, other Handyman users can see your name, class, zone, offers, requests, bids, and stars. You can hide your zone or leave at any time in Settings.
 
 Without it, Handyman still works with everyone through normal chat and whispers.
 
@@ -73,7 +73,7 @@ Enchanting, Tailoring, Blacksmithing, Leatherworking, Alchemy, Engineering, Smel
 
 1. Type `/handy` or click the minimap button.
 2. Open each of your profession windows once, so Handyman can read your recipes.
-3. On the Services page, switch on what you offer and set your prices.
+3. On the My services page, switch on what you offer and set your prices.
 4. Switch on "Open for work".
 
 Want to look around first? Type `/handy test` to add made-up players, and `/handy test clear` to remove them.
@@ -82,8 +82,8 @@ Want to look around first? Type `/handy test` to add made-up players, and `/hand
 
 * `/handy` opens or closes the window
 * `/handy open` and `/handy close` start and stop taking customers
-* `/handy ad` posts your advert
-* `/handy bar` shows or hides the small advert bar
+* `/handy post` posts your offer
+* `/handy bar` shows or hides the small offer bar
 * `/handy test` and `/handy test clear` add and remove made-up players
 
 ## Good to know
