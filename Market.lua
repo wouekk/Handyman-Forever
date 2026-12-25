@@ -440,7 +440,7 @@ function M.Finish(o)
     E.Bar.Rate(o, "s")
 end
 
--- A new customer from the market goes where all customers go: Work, and the popup
+-- A new customer from the market goes where all customers go: Post offer, and the popup
 local function lead(from, code, recipe, price, cls, text, won, recipes)
     local guess
     if recipes then guess, recipe = S.Labels(code, recipes), nil elseif recipe > 0 then guess = S.Label(code, recipe) else guess, recipe = S.Guess(code, text) end

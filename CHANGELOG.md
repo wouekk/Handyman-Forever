@@ -1,5 +1,8 @@
 # Handyman changelog
 
+## 0.11.2 - 2026-12-25
+- The Customers page is now called Post offer. The players who whisper you or ask in chat are still listed on it, under Customers.
+
 ## 0.11.1 - 2026-12-25
 - Fixed: Edit text opened an empty box. It now opens with the advert in it. The boxes in Report a problem had the same fault.
 

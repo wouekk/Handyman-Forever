@@ -270,7 +270,7 @@ function O.Clock()
 end
 
 -------------------------------------------------------------------------------
---  The two menus on the Customers page: { label, note, tip, on, dead, click }
+--  The two menus on the Post offer page: { label, note, tip, on, dead, click }
 -------------------------------------------------------------------------------
 -- One tick always stays: an advert without a service or a channel is none
 local function only(list, on)
@@ -339,7 +339,7 @@ local function build()
     bar.open:SetPoint("LEFT", bar.ad, "RIGHT", 6, 0)
     bar.close = T.IconButton(bar, "close", 22, function()
         O.ShowBar(false)
-        E.Print("The advert bar is hidden, you are still open. Show it again on the Customers page, or with /handy bar.")
+        E.Print("The advert bar is hidden, you are still open. Show it again on the Post offer page, or with /handy bar.")
     end, "Hide this bar. You stay open for work.")
     bar.close:SetPoint("RIGHT", -6, 0)
 end
