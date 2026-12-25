@@ -1,7 +1,7 @@
 -------------------------------------------------------------------------------
 --  Handyman / MarketPage.lua
---  The Market page of the main window: who offers what, everything one player
---  offers, the requests, one request with its bids, and the form that makes one.
+--  The Market page of the main window: who offers what, one row per player
+--  that unfolds, the requests, one request with its bids, and the form that makes one.
 --  In the code a request is a "job".
 -------------------------------------------------------------------------------
 local _, ns = ...
@@ -11,8 +11,10 @@ local T, S, N, M = E.Theme, E.Services, E.Net, E.Market
 local P = {}
 E.MarketPage = P
 
-local view, board, filter = "list", "offers", ""      -- view: list, who, job, post
-local openKey, whoKey, whoCode                         -- whose job, or whose offers, are open
+local view, board, filter = "list", "offers", ""      -- view: list, job, post
+local openKey                                          -- whose job is open
+local unfolded = {}                                    -- [player key] = true: all they offer is listed
+local fit                                              -- the next refresh gives back room no row needs
 local ui = {}
 
 -- Nobody is on the market without choosing it
@@ -120,25 +122,43 @@ local function makeRow(parent)
     r.yes = T.Button(r, "", 82, 28, function() if r.f1 then r.f1() end end)
     r.yes:SetPoint("RIGHT", -12, 0)
     r.price = T.Text(r, "strong", "gold", "RIGHT")
-    r.price:SetPoint("TOPRIGHT", -106, -10)
     r.cap = T.Text(r, "cap", "faint", "RIGHT")
-    r.cap:SetPoint("TOPRIGHT", -106, -29)
+    r.small = T.Icon(r, 20)                               -- one thing of an unfolded player
+    r.small:SetPoint("LEFT", 62, 0)
+    r.fold = T.Glyph(r, "down", 16, "dim")
+    r.fold:SetPoint("RIGHT", -45, 0)
     T.Hover(r, r.yes, r.no)
     r:SetScript("OnClick", function(self, which)
         local it = self.item
         if which == "RightButton" then
-            local d = it.offer and it.offer.who or it.job
+            local d = it.group and it.group.who or it.offer and it.offer.who or it.job
             if d and not d.me and not d.demo then M.Hide(d.key) end
         elseif it.job then
             P.OpenJob(it.job)
-        elseif it.offer and it.offer.things then
-            whoKey, whoCode = it.offer.who.key, it.offer.code
-            show("who")
+        elseif it.group and it.folds then
+            local key = it.group.who.key
+            unfolded[key], fit = not unfolded[key] or nil, true
+            E.UI.Refresh()
         end
     end)
     T.Tip(r, function(self, t)
         local it = self.item
-        if it.offer then
+        if it.child then
+            local o = it.offer
+            if o.recipe > 0 then E.Call(t.SetSpellByID, t, o.recipe) else t:AddLine(S.byCode[o.code].name, 1, 1, 1) end
+            if o.rival then t:AddLine("Go lower sets your price to " .. E.Money(M.Under(o.rival) or 1) .. ".", 0.94, 0.78, 0.41, true) end
+            return
+        end
+        if it.group and not it.offer then
+            local g = it.group
+            t:AddLine(g.who.name)
+            for _, p in ipairs(g.parts) do
+                local rank = g.who.list[p.code].rank
+                t:AddLine(S.byCode[p.code].name .. (rank > 0 and " " .. rank or ""), 1, 1, 1)
+            end
+            if M.Zone(g.who.map) then t:AddLine(M.Zone(g.who.map), 0.73, 0.68, 0.62) end
+            t:AddLine(starsLine(g.who.key, "s"), 0.73, 0.68, 0.62)
+        elseif it.offer then
             local o = it.offer
             t:AddLine(o.who.name)
             t:AddLine(join(S.byCode[o.code].name .. (o.rank > 0 and " " .. o.rank or ""), M.Zone(o.who.map)), 1, 1, 1)
@@ -156,7 +176,8 @@ local function makeRow(parent)
             t:AddLine(it.order.name)
             t:AddLine("Done moves it to History, where you can give stars.", 1, 1, 1, true)
         end
-        if not it.order and not (it.job or it.offer.who).me then t:AddLine("Right-click: never show this player again.", 0.6, 0.56, 0.5) end
+        if it.folds then t:AddLine(unfolded[it.group.who.key] and "Click to fold." or ("Click to see all %d."):format(it.group.all), 0.94, 0.78, 0.41) end
+        if not it.order and not (it.job or it.group and it.group.who or it.offer.who).me then t:AddLine("Right-click: never show this player again.", 0.6, 0.56, 0.5) end
     end)
     return r
 end
@@ -171,9 +192,79 @@ local function button(r, label, fn, kind)
     r.f1 = fn
 end
 
+local TALL, LOW = 54, 38
+local function rowHeight(it) return it.child and LOW or TALL end
+
+-- One thing with its price: Ask, or Go lower on my own
+local function thingButton(r, o)
+    if o.me then
+        button(r, o.rival and "Go lower" or nil, function() M.GoLower(o) end)
+    else
+        local asked = M.Order(o.who.key)
+        button(r, asked and "Asked" or "Ask", not asked and function() M.Ask(o) end or nil)
+    end
+end
+
+-- The rows of one player: folded, or with what they offer below
+local function putPlayer(rows, g, search)
+    if g.chat then rows[#rows + 1] = { offer = g.chat } return end
+    local one, open = #g.hits == 1, unfolded[g.who.key]
+    rows[#rows + 1] = { group = g, offer = one and g.hits[1] or nil, folds = g.all > 1 }
+    -- a search shows what it found without a click
+    if not one and (open or search) then
+        for _, t in ipairs(g.hits) do rows[#rows + 1] = { offer = t, child = true } end
+    end
+    if open then
+        for _, t in ipairs(M.Rest(g)) do rows[#rows + 1] = { offer = t, child = true } end
+    end
+end
+
+local function fillGroup(r, g)
+    local names, code, n = {}, #g.parts == 1 and g.parts[1].code, #g.hits
+    r.icon:SetTexture(S.byCode[code or g.parts[1].code].icon)
+    if not code and g.who.class then r.icon:SetTexture("Interface\\Icons\\ClassIcon_" .. g.who.class) end
+    r.name:SetText((g.me and "You" or named(g.who)) .. "|cffb9ae9e: " .. (code and S.byCode[code].name or #g.parts .. " services") .. "|r")
+    if code then
+        for i = 1, math.min(3, n) do names[i] = S.Label(code, g.hits[i].recipe) end
+    else
+        for i, p in ipairs(g.parts) do names[i] = S.byCode[p.code].name .. (p.n > 1 and " (" .. p.n .. ")" or "") end
+    end
+    r.sub:SetText(table.concat(names, ", ") .. (code and n > 3 and "  |cff8e8474+" .. n - 3 .. " more|r" or ""))
+    r.price:SetText((g.mixed and "from " or "") .. price(g.price))
+    r.cap:SetText(g.under > 0 and g.under .. " undercut" or M.Zone(g.who.map) or "")
+    button(r)
+end
+
 local function fillRow(r, it)
     r.item = it
+    local child = it.child or false
+    if r.child ~= child then
+        r.child = child
+        r.icon:SetShown(not child); r.small:SetShown(child); r.sub:SetShown(not child)
+        r.name:ClearAllPoints(); r.price:ClearAllPoints(); r.cap:ClearAllPoints()
+        if child then
+            r.name:SetPoint("LEFT", 94, 0)
+            r.price:SetPoint("RIGHT", -106, 0)
+            r.cap:SetPoint("RIGHT", -190, 0)
+        else
+            r.name:SetPoint("TOPLEFT", 60, -10)
+            r.price:SetPoint("TOPRIGHT", -106, -10)
+            r.cap:SetPoint("TOPRIGHT", -106, -29)
+        end
+    end
     r.no:SetShown(it.order ~= nil)
+    r.fold:SetShown(it.folds and not it.offer or false)
+    if it.child then
+        local o = it.offer
+        r.mark:SetShown(o.me or false)
+        r.small:SetTexture(S.byCode[o.code].icon)
+        r.name:SetText(S.Label(o.code, o.recipe))
+        r.score:Set(nil)
+        r.price:SetText(price(o.price))
+        r.cap:SetText(o.rival == o.price and "tied for lowest" or o.best and "lowest" or o.rival and "lowest is " .. E.Money(o.rival) or "")
+        thingButton(r, o)
+        return
+    end
     r.yes:SetPoint("RIGHT", it.order and -34 or -12, 0)
     if it.order then
         local o = it.order
@@ -186,37 +277,28 @@ local function fillRow(r, it)
         r.price:SetText(""); r.cap:SetText("")
         button(r, taken and "Done" or nil, taken and function() M.Finish(o) end or nil)
         r.f2 = function() M.DropOrder(o) end
+    elseif it.group and not it.offer then
+        local g = it.group
+        r.mark:SetShown(g.me or false)
+        r.score:Set(g.stars, g.votes)
+        r.fold:SetGlyph(unfolded[g.who.key] and "up" or "down")
+        fillGroup(r, g)
     elseif it.offer then
-        local o = it.offer
+        local o, g = it.offer, it.group
         r.mark:SetShown(o.me or false)
         r.icon:SetTexture(S.byCode[o.code].icon)
         r.name:SetText(o.me and "You" or named(o.who))
-        r.score:Set(o.stars, o.votes)
+        r.score:Set((g or o).stars, (g or o).votes)
         if o.chat then
             r.sub:SetText(("|cff8e8474Chat %s|r  %s"):format(E.Ago(o.chat), o.text))
             r.price:SetText(""); r.cap:SetText("")
             button(r, o.who.asked and "Whispered" or "Whisper", not o.who.asked and function() M.Ask(o) end or nil)
         else
-            local zone = M.Zone(o.who.map)
-            if o.things then
-                -- several things: name the first few
-                local names, n = {}, #o.things
-                for i = 1, math.min(3, n) do names[i] = S.Label(o.code, o.things[i].recipe) end
-                r.sub:SetText(join(unpack(names)) .. (n > 3 and "  |cff8e8474+" .. (n - 3) .. " more|r" or ""))
-                r.price:SetText((o.mixed and "from " or "") .. price(o.price))
-                r.cap:SetText(o.under and o.under > 0 and o.under .. " undercut" or zone or "")
-                button(r, "See " .. n, function() whoKey, whoCode = o.who.key, o.code; show("who") end)
-            else
-                r.sub:SetText(join(o.recipe > 0 and S.Label(o.code, o.recipe) or S.byCode[o.code].name .. (o.rank > 0 and " " .. o.rank or ""), zone))
-                r.price:SetText(price(o.price))
-                r.cap:SetText(o.best and "lowest" or "")
-                if o.me then
-                    button(r, o.rival and "Go lower" or nil, function() M.GoLower(o) end)
-                else
-                    local asked = M.Order(o.who.key)
-                    button(r, asked and "Asked" or "Ask", not asked and function() M.Ask(o) end or nil)
-                end
-            end
+            r.sub:SetText(join(o.recipe > 0 and S.Label(o.code, o.recipe) or S.byCode[o.code].name .. (o.rank > 0 and " " .. o.rank or ""), M.Zone(o.who.map))
+                .. (it.folds and "  |cff8e8474+" .. g.all - 1 .. " more|r" or ""))
+            r.price:SetText(price(o.price))
+            r.cap:SetText(o.rival == o.price and "tied for lowest" or o.best and "lowest" or "")
+            thingButton(r, o)
         end
     else
         local j, bids = it.job, M.Bids(it.job)
@@ -266,9 +348,14 @@ local function buildList(page)
         E.UI.Refresh()
     end)
     ui.strip:SetPoint("TOPLEFT", 0, -84)
-    ui.list = T.List(f, 54, makeRow, fillRow)
+    ui.list = T.List(f, rowHeight, makeRow, fillRow)
     ui.list:SetPoint("TOPLEFT", 0, -126)
     ui.list:SetPoint("BOTTOMRIGHT", 0, 0)
+    ui.more = T.Button(f, "", 130, 26, function()
+        if ui.more.less then E.UI.Stretch(0) else E.UI.Stretch(E.UI.Stretched() + ui.list:Need() - ui.list:GetHeight()) end
+        E.UI.Refresh()
+    end, "quiet")
+    ui.more:SetPoint("BOTTOM")
     ui.empty = CreateFrame("Frame", nil, ui.list)
     ui.empty:SetSize(360, 120)
     ui.empty:SetPoint("CENTER", 0, 4)
@@ -277,56 +364,6 @@ local function buildList(page)
     ui.empty.head:SetPoint("TOP", 0, -44)
     ui.empty.line = T.Wrap(T.Text(ui.empty, "sub", "dim", "CENTER"), 340, 3)
     ui.empty.line:SetPoint("TOP", 0, -66)
-    return f
-end
-
-local function buildWho(page)
-    local f = CreateFrame("Frame", nil, page)
-    f:SetAllPoints()
-    ui.whoHead = T.Text(f, "head")
-    local b = T.IconButton(f, "back", 28, function() show("list") end, "Back to the market")
-    b:SetPoint("TOPLEFT")
-    ui.whoHead:SetPoint("LEFT", b, "RIGHT", 8, 0)
-    ui.whoScore = T.Score(f, ui.whoHead)
-    ui.whoEdit = T.Button(f, "Change what I offer", nil, 28, function() E.UI.Show("services") end, "quiet")
-    ui.whoEdit:SetPoint("TOPRIGHT")
-    ui.whoSub = T.Text(f, "sub", "dim")
-    ui.whoSub:SetPoint("TOPLEFT", 2, -38)
-    ui.whoList = T.List(f, 42, function(parent)
-        local r = CreateFrame("Frame", nil, parent)
-        r.name = T.Text(r, "strong")
-        r.name:SetPoint("LEFT", 16, 0)
-        r.name:SetWidth(270)
-        r.yes = T.Button(r, "", 82, 28, function() if r.f1 then r.f1() end end)
-        r.yes:SetPoint("RIGHT", -12, 0)
-        r.price = T.Text(r, "strong", "gold", "RIGHT")
-        r.price:SetPoint("RIGHT", -106, 0)
-        r.cap = T.Text(r, "cap", "faint", "RIGHT")
-        r.cap:SetPoint("RIGHT", -190, 0)
-        r:EnableMouse(true)
-        T.Hover(r, r.yes)
-        r:HookScript("OnEnter", function(self)
-            if self.recipe == 0 then return end
-            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-            E.Call(GameTooltip.SetSpellByID, GameTooltip, self.recipe)
-            GameTooltip:Show()
-        end)
-        r:HookScript("OnLeave", function() GameTooltip:Hide() end)
-        return r
-    end, function(r, o)
-        r.recipe = o.recipe
-        r.name:SetText(S.Label(o.code, o.recipe))
-        r.price:SetText(price(o.price))
-        r.cap:SetText(o.best and "lowest" or o.rival and "lowest is " .. E.Money(o.rival) or "")
-        if o.me then
-            button(r, o.rival and "Go lower" or nil, function() M.GoLower(o) end)
-        else
-            local asked = M.Order(o.who.key)
-            button(r, asked and "Asked" or "Ask", not asked and function() M.Ask(o) end or nil)
-        end
-    end)
-    ui.whoList:SetPoint("TOPLEFT", 0, -64)
-    ui.whoList:SetPoint("BOTTOMRIGHT", 0, 0)
     return f
 end
 
@@ -515,7 +552,7 @@ end
 
 function P.Build(page)
     ui.code, ui.picked = "en", {}
-    ui.views = { list = buildList(page), who = buildWho(page), job = buildJob(page), post = buildPost(page) }
+    ui.views = { list = buildList(page), job = buildJob(page), post = buildPost(page) }
 end
 
 -------------------------------------------------------------------------------
@@ -530,6 +567,26 @@ local function status()
     return n == 0 and "Live. Nobody else is offering right now." or n == 1 and "Live, 1 other player offers." or "Live, " .. n .. " other players offer."
 end
 
+-- More rows than the window has room for: "Show more" makes it taller, as far as
+-- the screen goes, and from there the list scrolls.
+local MORE = 34
+local function stretch()
+    local now = E.UI.Stretched()
+    local room, need = ui.views.list:GetHeight() - 126, ui.list:Need()
+    if now > 0 and fit and need + MORE < room then
+        E.UI.Stretch(now - (room - need - MORE))
+        now, room = E.UI.Stretched(), ui.views.list:GetHeight() - 126
+    end
+    fit = nil
+    local over = need > room - (now > 0 and MORE or 0)
+    local grow = over and E.UI.CanStretch()
+    ui.more:SetShown(grow or now > 0)
+    ui.more.less = not grow
+    ui.more:SetLabel(grow and "Show more" or "Show less")
+    ui.list:SetPoint("BOTTOMRIGHT", 0, (grow or now > 0) and MORE or 0)
+    ui.list:Refresh()
+end
+
 local function refreshList()
     ui.boards:Refresh()
     ui.strip:Refresh()
@@ -539,11 +596,12 @@ local function refreshList()
     local rows = {}
     for _, o in ipairs(E.char.orders) do rows[#rows + 1] = { order = o } end
     if board == "offers" then
-        for _, o in ipairs(M.Offers(filter, tokens())) do rows[#rows + 1] = { offer = o } end
+        for _, g in ipairs(M.ByPlayer(filter, tokens())) do putPlayer(rows, g, #tokens() > 0) end
     else
         for _, j in ipairs(M.Jobs(filter, tokens())) do rows[#rows + 1] = { job = j } end
     end
     ui.list:SetItems(rows)
+    stretch()
     ui.empty:SetShown(#rows == 0)
     if off() then
         ui.empty.head:SetText("You are not on the live market")
@@ -604,23 +662,12 @@ local function refreshJob()
     ui.send:SetLabel(mine and "Change" or "Bid")
 end
 
-local function refreshWho()
-    local d = M.Who(whoKey)
-    if not d or not d.list[whoCode] then view = "list" return P.Refresh() end
-    local o = d.list[whoCode]
-    ui.whoHead:SetText(d.me and "What you offer" or named(d))
-    ui.whoScore:Set(E.Stars.Of(d.key, "s"))
-    ui.whoSub:SetText(join(S.byCode[whoCode].name .. (o.rank > 0 and " " .. o.rank or ""), M.Zone(d.map)))
-    ui.whoEdit:SetShown(d.me or false)
-    ui.whoList:SetItems(M.Things(d, whoCode))
-end
-
 function P.Refresh()
     for k, f in pairs(ui.views) do f:SetShown(k == view) end
     E.UI.SetSub(status())
+    if view ~= "list" then E.UI.Stretch(0) end
     if view == "list" then refreshList()
     elseif view == "job" then refreshJob()
-    elseif view == "who" then refreshWho()
     else
         ui.pick:Refresh()
         local rows, listed = {}, {}

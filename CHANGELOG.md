@@ -1,5 +1,10 @@
 # Handyman changelog
 
+## 0.13.0 - 2026-12-25
+- Offers on the Market page now show one row per player, for example "You: 3 services". Click a player to unfold everything they offer, with prices and Ask.
+- "Show more" makes the window taller when the list doesn't fit, as far as your screen goes. "Show less" brings it back.
+- A search or a service icon shows the matching service and its price on the player's row. A search with several matches lists them right away.
+
 ## 0.12.1 - 2026-12-25
 - Buttons, messages and settings now say "offer" and "post" instead of "advert" and "advertise". `/handy post` posts your offer; `/handy ad` still works.
 

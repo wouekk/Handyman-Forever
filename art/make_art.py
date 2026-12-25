@@ -52,7 +52,7 @@ def glyph(name, px, width=2):
 
 ICONS = ['briefcase', 'store', 'coins', 'settings', 'x', 'check', 'user-plus', 'chevrons-up-down',
          'megaphone', 'clock', 'handshake', 'tag', 'inbox', 'arrow-left-right', 'message-circle', 'hourglass',
-         'hammer', 'wrench', 'key-round', 'scroll-text', 'gavel', 'star', 'arrow-left', 'plus', 'bug', 'pencil']
+         'hammer', 'wrench', 'key-round', 'scroll-text', 'gavel', 'star', 'arrow-left', 'plus', 'bug', 'pencil', 'chevron-down', 'chevron-up']
 sheet = Image.new('L', (256, 256), 0)
 for i, n in enumerate(ICONS): sheet.paste(glyph(n, 28), (i % 8 * 32 + 2, i // 8 * 32 + 2))
 save(sheet, 'icons')

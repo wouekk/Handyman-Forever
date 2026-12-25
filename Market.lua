@@ -375,6 +375,61 @@ function M.Offers(code, tokens)
     return rows
 end
 
+-- The same board, one entry per player:
+-- { who, me, stars, votes, hits = things that fit, parts = { { code, n } }, all = how many things
+--   they have in total, price, mixed, under }, or { who, chat = row } for a seller seen in chat.
+-- Me first on the whole board, otherwise the cheapest first.
+function M.ByPlayer(code, tokens)
+    local list, by = {}, {}
+    for _, r in ipairs(M.Offers(code, tokens)) do
+        local g = by[r.who.key]
+        if not g then
+            g = { who = r.who, me = r.me, stars = r.stars, votes = r.votes, hits = {}, parts = {}, all = 0, under = 0, price = 0, chat = r.chat and r }
+            by[r.who.key] = g
+            list[#list + 1] = g
+        end
+        if r.chat then
+            if r.chat > g.chat.chat then g.chat = r end
+        else
+            local part = g.parts[#g.parts]
+            if not part or part.code ~= r.code then part = { code = r.code, n = 0 }; g.parts[#g.parts + 1] = part end
+            for _, t in ipairs(r.things or { r }) do
+                if #g.hits > 0 and t.price ~= g.price then g.mixed = true end
+                if t.price > 0 and (g.price == 0 or t.price < g.price) then g.price = t.price end
+                if t.rival then g.under = g.under + 1 end
+                g.hits[#g.hits + 1] = t
+                part.n = part.n + 1
+            end
+        end
+    end
+    for _, g in ipairs(list) do
+        for _, o in pairs(g.who.list or {}) do for _ in pairs(o.items) do g.all = g.all + 1 end end
+    end
+    local whole = code == "" and not (tokens and #tokens > 0)
+    local function rank(g) return whole and g.me and -1 or g.chat and 2 or g.price == 0 and 1 or 0 end
+    table.sort(list, function(a, b)
+        local x, y = rank(a), rank(b)
+        if x ~= y then return x < y end
+        if a.price ~= b.price then return a.price < b.price end
+        if a.chat and a.chat.chat ~= b.chat.chat then return a.chat.chat > b.chat.chat end
+        if (a.stars or 0) ~= (b.stars or 0) then return (a.stars or 0) > (b.stars or 0) end
+        return a.who.key < b.who.key
+    end)
+    return list
+end
+
+-- What a player offers beside the things that fit
+function M.Rest(g)
+    local has, out, low = {}, {}, cheapest()
+    for _, t in ipairs(g.hits) do has[t.code .. t.recipe] = true end
+    for _, s in ipairs(S.list) do
+        for _, t in ipairs(M.Things(g.who, s.code, low)) do
+            if not has[t.code .. t.recipe] then out[#out + 1] = t end
+        end
+    end
+    return out
+end
+
 -- A little under a price: about 5%, in whole silver where that makes sense
 function M.Under(price)
     if price <= 1 then return nil end

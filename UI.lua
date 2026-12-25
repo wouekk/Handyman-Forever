@@ -1,7 +1,7 @@
 -------------------------------------------------------------------------------
 --  Handyman / UI.lua
 --  The main window. A side column (pages, open or closed, today's gold) and
---  five pages: Market (MarketPage.lua), Work, Services, History, Settings. One question per page.
+--  five pages: Market (MarketPage.lua), Post offer, My services, History, Settings. One question per page.
 -------------------------------------------------------------------------------
 local _, ns = ...
 local E = ns.E
@@ -540,6 +540,7 @@ end
 
 local function build()
     win = T.Window({ name = "Handyman_Window", width = W, height = H, store = E.P.window, escape = true })
+    win:HookScript("OnHide", function() UI.Stretch(0) end)
     buildSide()
     local head = CreateFrame("Frame", nil, win)
     head:SetPoint("TOPLEFT", SIDE, 0); head:SetPoint("TOPRIGHT")
@@ -563,6 +564,31 @@ local function build()
         d[5](page, INNER)
         pages[d[1]] = page
     end
+end
+
+-- The Market list can make the window taller, down to the edge of the screen.
+-- Its top stays where it is; back at its own height it returns to its place.
+local taller, placed = 0, nil
+local function room() return math.max(0, math.floor(UIParent:GetHeight() / win:GetScale()) - 16 - H) end
+function UI.Stretched() return taller end
+function UI.CanStretch() return taller < room() end
+function UI.Stretch(by)
+    by = math.max(0, math.min(math.floor(by + 0.5), room()))
+    if by == taller then return end
+    local store, left, top = E.P.window, win:GetLeft(), win:GetTop()
+    if taller == 0 then placed = store.pos end
+    taller = by
+    if by == 0 and store.pos == placed then
+        win:SetHeight(H)
+        T.ApplyPosition(win, store)
+        return
+    end
+    if left and top then
+        win:ClearAllPoints()
+        win:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
+    end
+    win:SetHeight(H + by)
+    if by == 0 then T.SavePosition(win, store) end          -- moved while it was tall
 end
 
 function UI.SetSub(text) win.sub:SetText(text) end
@@ -591,6 +617,7 @@ end
 function UI.Show(name)
     local moved = current ~= name
     current = name
+    if name ~= "market" then UI.Stretch(0) end
     for _, d in ipairs(DEF) do
         local p = pages[d[1]]
         p:SetShown(d[1] == name)

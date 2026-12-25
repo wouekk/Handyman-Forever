@@ -54,7 +54,7 @@ local STYLE = {
 local ICON = {}
 for i, n in ipairs({ "work", "shop", "coins", "gear", "close", "check", "addplayer", "choose",
     "shout", "clock", "deal", "tag", "inbox", "swap", "whisper", "wait", "hammer", "wrench", "key", "scroll",
-    "bids", "star", "back", "plus", "bug", "pencil" }) do
+    "bids", "star", "back", "plus", "bug", "pencil", "down", "up" }) do
     ICON[n] = { ((i - 1) % 8) / 8, floor((i - 1) / 8) / 8 }
 end
 
@@ -638,7 +638,8 @@ local function scrollBar(parent)
     return sb
 end
 
--- Rows of one height in one card. make(parent) -> row; fill(row, item)
+-- Rows in one card. rowHeight: a number, or a function of the item.
+-- make(parent) -> row; fill(row, item)
 function T.List(parent, rowHeight, make, fill)
     local list = T.Card(parent)
     list.rows, list.items, list.offset = {}, {}, 0
@@ -648,36 +649,51 @@ function T.List(parent, rowHeight, make, fill)
     sb:SetPoint("TOPRIGHT", -2, -8)
     sb:SetPoint("BOTTOMRIGHT", -2, 8)
 
+    local function tall(item) return type(rowHeight) == "function" and rowHeight(item) or rowHeight end
+
+    -- how much room all rows need
+    function list:Need()
+        local h = 4
+        for _, item in ipairs(self.items) do h = h + tall(item) end
+        return h
+    end
+
     function list:Refresh()
-        local n = max(1, floor((self:GetHeight() - 4) / rowHeight))
-        local last = max(0, #self.items - n)
+        local room, items = self:GetHeight() - 4, self.items
+        -- the last row that can be the first one on screen
+        local last, h = #items, 0
+        while last > 0 and (last == #items or h + tall(items[last]) <= room) do
+            h, last = h + tall(items[last]), last - 1
+        end
         self.offset = min(self.offset, last)
         sb.busy = true
         sb:SetMinMaxValues(0, last)
         sb:SetValue(self.offset)
         sb.busy = nil
         sb:SetShown(last > 0)
-        for i = 1, max(n, #self.rows) do
-            local item = i <= n and self.items[i + self.offset]
+        local y, i = 0, 1
+        while true do
+            local item = items[i + self.offset]
+            local rh = item and tall(item)
+            if not item or i > 1 and y + rh > room then break end
             local row = self.rows[i]
-            if item and not row then
+            if not row then
                 row = make(self)
-                row:SetHeight(rowHeight)
-                row:SetPoint("TOPLEFT", 1, -2 - (i - 1) * rowHeight)
-                row:SetPoint("RIGHT", self, "RIGHT", -1, 0)
                 row.rule = T.Line(row, 0.16)
                 row.rule:SetPoint("BOTTOMLEFT", row.inset or 14, 0)
                 row.rule:SetPoint("BOTTOMRIGHT", -14, 0)
+                row:SetPoint("RIGHT", self, "RIGHT", -1, 0)
                 self.rows[i] = row
             end
-            if row then
-                row:SetShown(item and true or false)
-                if item then
-                    row.rule:SetShown(i < n and self.items[i + self.offset + 1] ~= nil)
-                    fill(row, item)
-                end
-            end
+            row:SetHeight(rh)
+            row:SetPoint("TOPLEFT", 1, -2 - y)
+            row:Show()
+            local under = items[i + self.offset + 1]
+            y, i = y + rh, i + 1
+            row.rule:SetShown(under ~= nil and y + tall(under) <= room)
+            fill(row, item)
         end
+        for n = i, #self.rows do self.rows[n]:Hide() end
     end
     function list:SetItems(items) self.items = items; self:Refresh() end
     sb:SetScript("OnValueChanged", function(_, v)
