@@ -1,0 +1,377 @@
+-------------------------------------------------------------------------------
+--  Handyman / Core.lua
+--  Namespace, secret-value guards, event bus, saved variables, names, money.
+--  Globals: Handyman, HandymanDB, SLASH_HANDYMAN1/2. Frames: "Handyman_*".
+-------------------------------------------------------------------------------
+local ADDON, ns = ...
+
+local E = {}
+_G.Handyman = E
+ns.E = E
+
+E.VERSION = (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON, "Version")) or "0.9.1"
+E.ISSUES = "https://github.com/wouekk/Handyman-Forever/issues/new"          -- where Report.lua sends bugs
+
+local type, pairs, ipairs, pcall, tostring, tonumber = type, pairs, ipairs, pcall, tostring, tonumber
+local format, floor = string.format, math.floor
+
+-------------------------------------------------------------------------------
+--  Secret-value guards (12.x engine): test before comparing or joining
+-------------------------------------------------------------------------------
+function E.Plain(v)
+    if type(v) == "nil" then return nil end
+    if issecretvalue and issecretvalue(v) then return nil end
+    return v
+end
+
+function E.Str(v)
+    if type(v) ~= "string" then return nil end
+    v = E.Plain(v)
+    if v == nil or v == "" then return nil end
+    return v
+end
+
+function E.Num(v)
+    if type(v) ~= "number" then return nil end
+    return E.Plain(v)
+end
+
+-- Calls an API that may be missing or refuse; nil when it does.
+function E.Call(fn, ...)
+    if type(fn) ~= "function" then return nil end
+    local r = { pcall(fn, ...) }
+    if not r[1] then return nil end
+    return unpack(r, 2, table.maxn(r))
+end
+
+function E.Print(msg, ...)
+    if select("#", ...) > 0 then msg = format(msg, ...) end
+    DEFAULT_CHAT_FRAME:AddMessage("|cfff0c869Handy|rman: " .. tostring(msg))
+end
+
+-------------------------------------------------------------------------------
+--  Event bus
+-------------------------------------------------------------------------------
+local frame = CreateFrame("Frame", "Handyman_EventFrame")
+local handlers, listeners = {}, {}
+
+-- Errors of this session for Report.lua, newest first. Reports are public, so
+-- quoted text with a space in it goes: it can be a player's name.
+E.errors = {}
+local told
+local function failed(where, err)
+    E.lastError = where .. ": " .. tostring(err)
+    local text = E.lastError:gsub("(['\"])[^'\"\n]* [^'\"\n]*%1", "%1...%1"):gsub("[|%c]", " "):sub(1, 300)
+    local e
+    for i, x in ipairs(E.errors) do
+        if x.text == text then e = table.remove(E.errors, i) break end
+    end
+    e = e or { text = text, count = 0 }
+    e.count, e.at = e.count + 1, time()
+    table.insert(E.errors, 1, e)
+    E.errors[6] = nil
+    if E.P and E.P.debug then
+        E.Print("|cffff5555error|r in %s", E.lastError)
+    elseif not told then
+        told = true
+        E.Print("Something went wrong. Type /handy report to send a bug report.")
+    end
+end
+
+local function run(where, fn, ...)
+    local ok, err = pcall(fn, ...)
+    if not ok then failed(where, err) end
+end
+E.Run = run
+
+function E.RegisterEvent(event, fn)
+    if not handlers[event] then
+        if C_EventUtils and C_EventUtils.IsEventValid and not E.Call(C_EventUtils.IsEventValid, event) then return end
+        if not pcall(frame.RegisterEvent, frame, event) then return end
+        handlers[event] = {}
+    end
+    local list = handlers[event]
+    list[#list + 1] = fn
+end
+
+frame:SetScript("OnEvent", function(_, event, ...)
+    for _, fn in ipairs(handlers[event] or {}) do run(event, fn, ...) end
+end)
+
+function E.On(msg, fn)
+    listeners[msg] = listeners[msg] or {}
+    table.insert(listeners[msg], fn)
+end
+
+function E.Fire(msg, ...)
+    for _, fn in ipairs(listeners[msg] or {}) do run(msg, fn, ...) end
+end
+
+local afterCombat = {}
+function E.RunOutOfCombat(fn)
+    if InCombatLockdown() then afterCombat[#afterCombat + 1] = fn else fn() end
+end
+E.RegisterEvent("PLAYER_REGEN_ENABLED", function()
+    local list = afterCombat
+    afterCombat = {}
+    for _, fn in ipairs(list) do run("after combat", fn) end
+end)
+
+-------------------------------------------------------------------------------
+--  Names. A player on Forever has a first name and a surname. The game writes
+--  them with a space or a hyphen between, and sometimes adds "-" and the server
+--  the player is on. FullName gives "First Surname" for all of these, so one
+--  player has one key. To whisper or invite, use the name as the game gave it.
+-------------------------------------------------------------------------------
+-- Is this a server and not a surname? Surnames have no digits in them.
+local function isServer(part)
+    if part:find("%d") then return true end
+    local function plain(s) return (s:gsub(" ", ""):lower()) end
+    local home = E.Str(E.Call(GetNormalizedRealmName)) or E.Str(E.Call(GetRealmName))
+    part = plain(part)
+    return part:sub(1, 6) == "camwow" or home ~= nil and part == plain(home)
+end
+
+-- Looks at what follows the last hyphen
+function E.FullName(name)
+    name = E.Str(name)
+    local cut = name and name:find("%-[^%-]*$")
+    if not cut or cut == 1 or cut == #name then return name end
+    local front, rest = name:sub(1, cut - 1), name:sub(cut + 1)
+    if front:find(" ") then return front end                    -- both names are in front: a server
+    if isServer(rest) then return E.FullName(front) end
+    if rest:find(" ") then return name end                      -- a hyphen inside the first name
+    return front .. " " .. rest
+end
+
+function E.Key(name)
+    name = E.FullName(name)
+    return name and name:lower():gsub("%s+", " ") or nil
+end
+
+function E.UnitFullName(unit)
+    local first, surname = E.Call(UnitName, unit)
+    first, surname = E.Str(first), E.Str(surname)
+    if not first or first == UNKNOWNOBJECT then return nil end
+    return surname and (first .. " " .. surname) or first
+end
+
+function E.MyKey()
+    return E.Key(E.UnitFullName("player"))
+end
+
+-- The group unit, target or trade partner with this key
+function E.UnitFor(key)
+    local units = { "target" }
+    for i = 1, 4 do units[#units + 1] = "party" .. i end
+    if E.Call(IsInRaid) then for i = 1, 40 do units[#units + 1] = "raid" .. i end end
+    for _, u in ipairs(units) do
+        if E.Key(E.UnitFullName(u)) == key then return u end
+    end
+end
+
+function E.InGroupWith(key)
+    local u = E.UnitFor(key)
+    if u and u ~= "target" then return true end
+    return u == "target" and (E.Call(UnitInParty, "target") or E.Call(UnitInRaid, "target")) and true or false
+end
+
+function E.ClassColor(class)
+    local c = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
+    if c then return c.r, c.g, c.b end
+    return 0.93, 0.93, 0.95
+end
+
+function E.ClassHex(class)
+    local r, g, b = E.ClassColor(class)
+    return format("%02x%02x%02x", floor(r * 255 + 0.5), floor(g * 255 + 0.5), floor(b * 255 + 0.5))
+end
+
+-- Other players' text is only shown or sent through this: no escape codes
+function E.Clean(v, limit)
+    v = tostring(v == nil and "" or v):gsub("[|%c]", " "):gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "")
+    if #v > limit then
+        v = v:sub(1, limit):gsub("[\192-\255][\128-\191]*$", function(tail)      -- no half letter at the end
+            local b = tail:byte()
+            return #tail < (b >= 240 and 4 or b >= 224 and 3 or 2) and "" or tail
+        end)
+    end
+    return v
+end
+
+-------------------------------------------------------------------------------
+--  Money and time
+-------------------------------------------------------------------------------
+function E.Money(c)
+    c = floor(tonumber(c) or 0)
+    if c <= 0 then return "0" end
+    local g, s, k = floor(c / 10000), floor(c / 100) % 100, c % 100
+    local out = {}
+    if g > 0 then out[#out + 1] = g .. "g" end
+    if s > 0 then out[#out + 1] = s .. "s" end
+    if k > 0 then out[#out + 1] = k .. "c" end
+    return table.concat(out, " ")
+end
+
+function E.PriceText(c)
+    if not c or c <= 0 then return "tip" end
+    return E.Money(c)
+end
+
+E.MAX_PRICE = 99999999    -- 9999g 99s 99c
+
+-- "1g 50s", "2.5g", "50s", "3" (gold) -> copper; "" and "tip" -> 0; else nil
+function E.ParseMoney(text)
+    text = (text or ""):lower():gsub(",", "."):gsub("%s+", "")
+    if text == "" or text == "tip" or text == "tips" or text == "free" then return 0 end
+    if text:match("^%d+%.?%d*$") then text = text .. "g" end
+    local total, rest = 0, text
+    for unit, mult in pairs({ g = 10000, s = 100, c = 1 }) do
+        local n
+        n = rest:match("(%d+%.?%d*)" .. unit)
+        if n then
+            total = total + floor(tonumber(n) * mult + 0.5)
+            rest = rest:gsub("%d+%.?%d*" .. unit, "", 1)
+        end
+    end
+    if rest ~= "" or total > E.MAX_PRICE then return nil end
+    return total
+end
+
+function E.Ago(t)
+    local d = time() - (t or 0)
+    if d < 60 then return "now" end
+    if d < 3600 then return floor(d / 60) .. "m" end
+    if d < 86400 then return floor(d / 3600) .. "h" end
+    return floor(d / 86400) .. "d"
+end
+
+-------------------------------------------------------------------------------
+--  Chat lines. Only ever called from a click on one of our buttons.
+-------------------------------------------------------------------------------
+function E.Say(text, chatType, target)
+    local fn = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
+    if type(fn) ~= "function" then return false end
+    return (pcall(fn, text:sub(1, 255), chatType, nil, target))
+end
+
+function E.Whisper(addr, text) return E.Say(text, "WHISPER", addr) end
+
+function E.Invite(addr)
+    local fn = (C_PartyInfo and C_PartyInfo.InviteUnit) or InviteUnit
+    return type(fn) == "function" and (pcall(fn, addr)) or false
+end
+
+function E.Sound()
+    if E.P.sound and SOUNDKIT then
+        E.Call(PlaySound, SOUNDKIT.READY_CHECK or SOUNDKIT.TELL_MESSAGE or 8960)
+    end
+end
+
+-------------------------------------------------------------------------------
+--  Saved variables
+-------------------------------------------------------------------------------
+local DEFAULTS = {
+    windowAlpha = 0.96,
+    scale = 1,
+    euiFont = false,          -- EllesmereUI's font instead of Inter
+    sound = true,
+    readChat = true,          -- list players asking for my services in public chat
+    readWhispers = true,      -- list whispers that ask for a service, or follow an advert
+    popups = true,
+    market = false,           -- join the live market: everybody chooses that for themselves
+    rated = true,             -- others may give me stars
+    jobPopups = true,         -- pop up posted jobs I can do, and lower bids than mine
+    talk = true,              -- whispers with customers in a window of their own
+    zone = true,              -- show my zone on the market
+    offerBar = true,          -- the small bar with Advertise while open
+    link = true,              -- put my clickable recipe list in the advert
+    inviteOnAccept = false,   -- the invite comes from its own button, once they answered
+    stayOpen = false,         -- still open for work after a new login
+    bar = {}, window = {}, popup = {}, rate = {}, talkWindow = {}, report = {}, adSkip = {}, offerPos = {},
+    minimap = { show = true, angle = 160 },
+    debug = false,
+}
+
+E.DEFAULTS = DEFAULTS
+
+local function merge(dst, src)
+    for k, v in pairs(src) do
+        if type(v) == "table" then
+            if type(dst[k]) ~= "table" then dst[k] = {} end
+            merge(dst[k], v)
+        elseif dst[k] == nil then
+            dst[k] = v
+        end
+    end
+    return dst
+end
+
+function E.InitDB()
+    if type(HandymanDB) ~= "table" then HandymanDB = {} end
+    local db = merge(HandymanDB, {
+        version = 2, profile = DEFAULTS, chars = {}, history = {}, hidden = {}, noStars = {}, users = {}, ratings = {}, seen = {},
+    })
+    E.db, E.P = db, db.profile
+    local key = E.MyKey() or "?"
+    db.chars[key] = merge(db.chars[key] or {}, {
+        offer = {},           -- [service code] = { price, items = { [spellID or 0] = { on, price } } }
+        recipes = {},         -- [service code] = { [spellID] = name }
+        groups = {},          -- [service code] = { [spellID] = the heading it is under }
+        jobs = {},            -- work taken on, kept over a /reload
+        advert = "", reply = "", open = false,
+        adSkip = {},          -- [service code] = true: not in the advert
+        orders = {},          -- services I asked others for
+        bids = {},            -- [customer key] = my bid on their job
+        given = {},           -- ["s:key" or "b:key"] = { stars, at }: ratings I gave
+    })
+    E.char = db.chars[key]
+    -- left over from 0.1.0, which could also hire other players
+    db.favourites, db.profile.shareZone, E.char.mine, E.char.note = nil, nil, nil, nil
+    E.char.adFor, E.P.advertIn = nil, nil          -- one service, one channel, until 0.6.0
+    -- until 0.4.0 a whole profession was on or off
+    for _, o in pairs(E.char.offer) do
+        o.on, o.text, o.items = nil, nil, o.items or {}
+    end
+    if E.char.job and E.char.job.demo then E.char.job = nil end
+end
+
+E.RegisterEvent("PLAYER_LOGIN", function()
+    E.InitDB()
+    E.Fire("LOGIN")
+end)
+
+E.RegisterEvent("PLAYER_ENTERING_WORLD", function(isLogin)
+    if isLogin and E.char and not E.P.stayOpen then E.char.open = false end
+    E.Fire("WORLD", isLogin)
+end)
+
+-------------------------------------------------------------------------------
+--  Slash commands
+-------------------------------------------------------------------------------
+SLASH_HANDYMAN1 = "/handyman"
+SLASH_HANDYMAN2 = "/handy"
+SlashCmdList["HANDYMAN"] = function(msg)
+    local cmd, rest = (msg or ""):match("^%s*(%S*)%s*(.-)%s*$")
+    cmd = cmd:lower()
+    if cmd == "" then
+        E.UI.Toggle()
+    elseif cmd == "open" or cmd == "close" then
+        E.Offer.SetOpen(cmd == "open")
+    elseif cmd == "ad" then
+        E.Offer.Advertise()
+    elseif cmd == "bar" then
+        E.Offer.ShowBar(not E.P.offerBar)
+        E.Print(E.P.offerBar and "The advert bar shows while you are open." or "The advert bar is hidden.")
+    elseif cmd == "report" then
+        E.Report.Open()
+    elseif cmd == "test" then
+        E.Test.Run(rest:lower() == "clear")
+    elseif cmd == "status" then
+        E.Print("%s, %s, %d service(s) offered, market %s with %d other(s)%s", E.VERSION, E.char.open and "open" or "closed",
+            #E.Services.Offered(), E.Net.state, E.Market.Players(),
+            E.lastError and (", last error: " .. E.lastError) or "")
+    else
+        E.Print("/handy, /handy ad, /handy open, /handy close, /handy bar, /handy status, /handy report, /handy test, /handy test clear")
+    end
+end

@@ -1,0 +1,617 @@
+-------------------------------------------------------------------------------
+--  Handyman / UI.lua
+--  The main window. A side column (pages, open or closed, today's gold) and
+--  five pages: Market (MarketPage.lua), Work, Services, History, Settings. One question per page.
+-------------------------------------------------------------------------------
+local _, ns = ...
+local E = ns.E
+local T, S, O, J, R = E.Theme, E.Services, E.Offer, E.Jobs, E.Reader
+
+local UI = {}
+E.UI = UI
+
+local W, H, SIDE, HEAD, PAD = 760, 560, 184, 78, T.PAD
+local INNER = W - SIDE - PAD * 2
+
+local win, side, current = nil, {}, "market"
+local pages = {}
+
+-------------------------------------------------------------------------------
+--  Work: the next thing to do, and my customers
+-------------------------------------------------------------------------------
+local work = {}
+
+-- Jobs first, then whispers, then public chat, newest first
+function UI.Rows()
+    local rows = {}
+    for i, j in ipairs(J.List()) do rows[#rows + 1] = { job = j, sort = 3, at = -i, id = j.key } end
+    for _, c in pairs(R.wanted) do
+        if (c.market or S.Offers(c.code)) and not J.Find(c.key) then rows[#rows + 1] = { lead = c, sort = (c.whisper or c.market) and 2 or 1, at = c.at, id = c.id } end
+    end
+    table.sort(rows, function(a, b)
+        if a.sort ~= b.sort then return a.sort > b.sort end
+        if a.at ~= b.at then return a.at > b.at end
+        return a.id < b.id
+    end)
+    return rows
+end
+
+local function customerRow(parent)
+    local r = CreateFrame("Button", nil, parent)
+    r.inset = 60
+    r:RegisterForClicks("RightButtonUp")
+    -- a job I took on: the accent, fading to the right
+    r.wash = T.Fill(r, "BACKGROUND", "accent", 1, 0)
+    r.wash:SetPoint("TOPLEFT", 3, -2); r.wash:SetPoint("BOTTOMRIGHT", -3, 2)
+    r.mark = T.Fill(r, "ARTWORK", "accent", 1)
+    r.mark:SetPoint("TOPLEFT", 3, -2); r.mark:SetPoint("BOTTOMLEFT", 3, 2)
+    r.mark:SetWidth(2)
+    T.OnAccent(function(cr, cg, cb)
+        T.Gradient(r.wash, "HORIZONTAL", { cr, cg, cb }, 0.16, { cr, cg, cb }, 0)
+        r.mark:SetVertexColor(cr, cg, cb, 1)
+    end)
+    r.icon = T.Icon(r, 34)
+    r.icon:SetPoint("LEFT", 14, 0)
+    r.name = T.Text(r, "strong")
+    r.name:SetPoint("TOPLEFT", 60, -10)
+    r.name:SetWidth(262)
+    r.sub = T.Text(r, "sub", "dim")
+    r.sub:SetPoint("TOPLEFT", 60, -29)
+    r.sub:SetWidth(262)
+    r.no = T.IconButton(r, "close", 28, function() if r.f2 then r.f2() end end, nil, "red")
+    r.no:SetPoint("RIGHT", -10, 0)
+    r.yes = T.Button(r, "", 72, 28, function() if r.f1 then r.f1() end end)
+    r.yes:SetPoint("RIGHT", r.no, "LEFT", -4, 0)
+    r.show = T.IconButton(r, "hammer", 28, function() E.Bar.ShowAgain() end, "Show the job on screen.")
+    r.show:SetPoint("RIGHT", r.yes, "LEFT", -4, 0)
+    r.talk = T.IconButton(r, "whisper", 28, function()
+        local d = r.item.job or r.item.lead
+        E.Talk.Open(d, r.item.job and J.Title(d) or d.guess or S.byCode[d.code].name)
+    end, "Open the whisper window.")
+    r:SetScript("OnClick", function(self)
+        if self.item.lead then R.Hide(self.item.lead) end
+    end)
+    T.Hover(r, r.no, r.yes, r.show, r.talk)
+    T.Tip(r.no, function(_, t) t:AddLine(r.item.job and "Drop this job" or "Skip this player", 1, 1, 1) end)
+    T.Tip(r, function(self, t)
+        local d = self.item.job or self.item.lead
+        t:AddLine(d.name)
+        if d.text ~= "" then t:AddLine(d.text, 1, 1, 1, true) end
+        local avg, n = E.Stars.Of(d.key, "b")
+        if avg then t:AddLine(("As a customer: %.1f stars (%d)"):format(avg, n), 0.73, 0.68, 0.62) end
+        if self.item.lead then
+            t:AddLine("Reply whispers: " .. J.ReplyText(d), 0.94, 0.78, 0.41, true)
+            t:AddLine("Right-click: never show this player again.", 0.6, 0.56, 0.5)
+        end
+    end)
+    return r
+end
+
+local function fillCustomer(r, it)
+    r.item = it
+    local d, job = it.job or it.lead, it.job
+    r.wash:SetShown(job and true or false)
+    r.mark:SetShown(job and true or false)
+    r.show:SetShown(job and true or false)
+    r.talk:SetShown(E.P.talk and not d.demo)
+    r.talk:SetPoint("RIGHT", job and r.show or r.yes, "LEFT", -2, 0)
+    r.icon:SetTexture(S.byCode[d.code].icon)
+    r.name:SetText(("|cff%s%s|r  %s"):format(E.ClassHex(d.class), d.name, job and J.Title(d) or d.guess or S.byCode[d.code].name))
+    if job then
+        r.sub:SetText(d.paid > 0 and ("|cfff0c869Paid " .. E.Money(d.paid) .. "|r") or ("Taken, " .. (d.price > 0 and E.Money(d.price) or "for a tip")))
+        r.yes:SetLabel("Done")
+        r.f1, r.f2 = function() J.Done(d) end, function() J.Drop(d) end
+    else
+        r.sub:SetText(("|cff8e8474%s %s|r  %s"):format(d.won and "Won, " .. E.Money(d.price) or d.market and "Market" or d.whisper and "Whisper" or "Chat", E.Ago(d.at), d.text))
+        r.yes:SetLabel("Reply")
+        r.f1, r.f2 = function() J.Take(d) end, function() R.Drop(d) end
+    end
+end
+
+local function buildWork(page)
+    -- the card that always says what to do next
+    local hero = T.Card(page)
+    hero:SetPoint("TOPLEFT"); hero:SetPoint("TOPRIGHT")
+    hero:SetHeight(150)
+    local wash = T.Fill(hero, "BORDER", "gold", 1, -3)
+    wash:SetPoint("TOPLEFT", 2, -2); wash:SetPoint("BOTTOMRIGHT", -2, 2)
+    T.Gradient(wash, "HORIZONTAL", T.C.gold, 0.13, T.C.gold, 0)
+    local clip = CreateFrame("Frame", nil, hero)
+    clip:SetPoint("TOPLEFT", 1, -1); clip:SetPoint("BOTTOMRIGHT", -1, 1)
+    clip:SetClipsChildren(true)
+    local mark = T.Color(T.Art(clip, "watermark", 210, 210), "bronze", 0.10)
+    mark:SetPoint("CENTER", clip, "RIGHT", -92, 0)
+    local body = CreateFrame("Frame", nil, hero)
+    body:SetAllPoints()
+    body:SetFrameLevel(clip:GetFrameLevel() + 1)
+    work.title = T.Text(body, "title")
+    work.title:SetPoint("TOPLEFT", 18, -16)
+    work.line = T.Wrap(T.Text(body, "sub", "dim"), 312, 3)
+    work.line:SetPoint("TOPLEFT", 18, -46)
+    work.main = T.Button(body, "", 172, 42, function() if work.go then work.go() end end, "gold", "shout")
+    work.main:SetPoint("TOPRIGHT", -18, -18)
+    work.quiet = T.Button(body, "", 172, 24, function()
+        if E.char.open then O.ShowBar(true) else O.SetOpen(true) end
+    end, "quiet")
+    work.quiet:SetPoint("TOP", work.main, "BOTTOM", 0, -4)
+    work.subject = T.Drop(body, 26, O.ServiceMenu)
+    work.subject:SetPoint("BOTTOMLEFT", 18, 14)
+    T.Tip(work.subject, function(_, t) t:AddLine("What the advert names.", 1, 1, 1, true) end)
+    work.place = T.Drop(body, 26, O.PlaceMenu)
+    work.place:SetPoint("LEFT", work.subject, "RIGHT", 6, 0)
+    T.Tip(work.place, function(_, t) t:AddLine("Where the advert goes. With more than one, each click posts in the next.", 1, 1, 1, true) end)
+    work.time = T.Fill(body, "ARTWORK", "accent", 1)
+    work.time:SetHeight(2)
+    work.time:SetPoint("BOTTOMLEFT", 6, 1)
+    T.OnAccent(function(r, g, b) work.time:SetVertexColor(r, g, b, 0.9) end)
+
+    local h = T.Text(page, "head")
+    h:SetPoint("TOPLEFT", 2, -170)
+    h:SetText("Customers")
+    work.count = T.Text(page, "sub", "faint")
+    work.count:SetPoint("LEFT", h, "RIGHT", 8, 0)
+    local tgt = T.Button(page, "Add my target", nil, 26, J.TakeTarget, "quiet", "addplayer")
+    tgt:SetPoint("TOPRIGHT", 0, -165)
+    T.Tip(tgt, function(_, t) t:AddLine("Start a job for the player you have targeted.", 1, 1, 1, true) end)
+
+    work.list = T.List(page, 54, customerRow, fillCustomer)
+    work.list:SetPoint("TOPLEFT", 0, -197)
+    work.list:SetPoint("BOTTOMRIGHT", 0, 0)
+    work.empty = CreateFrame("Frame", nil, work.list)
+    work.empty:SetSize(360, 120)
+    work.empty:SetPoint("CENTER", 0, 4)
+    local g = T.Glyph(work.empty, "inbox", 32, "bronze")
+    g:SetPoint("TOP")
+    work.empty.head = T.Text(work.empty, "head", "text", "CENTER")
+    work.empty.head:SetPoint("TOP", 0, -44)
+    work.empty.line = T.Wrap(T.Text(work.empty, "sub", "dim", "CENTER"), 340, 3)
+    work.empty.line:SetPoint("TOP", 0, -66)
+end
+
+local function refreshHero()
+    local open, wait, offered = E.char.open, O.Wait(), #S.Offered()
+    local place, places = O.Place()
+    local text = O.Text(false, place)
+    local ready = wait == 0
+    -- closed: open quietly. Open with the small bar closed: bring it back.
+    work.quiet:SetShown(open and not E.P.offerBar or place and offered > 0 and not open and ready)
+    work.quiet:SetLabel(open and "Show the small bar" or "Open without posting")
+    work.subject:SetShown(offered > 0)
+    work.place:SetShown(offered > 0)
+    work.time:SetShown(open and not ready)
+    if offered == 0 then
+        work.title:SetText("Nothing on offer yet")
+        work.line:SetText("Switch on the recipes and services you sell and set a price. Then come back here to advertise.")
+        work.main:SetLabel("Choose services")
+        work.go = function() UI.Show("services") end
+    elseif not place then
+        work.title:SetText(open and "Open, no advert here" or "You are closed")
+        work.line:SetText(O.NOWHERE)
+        work.main:SetLabel(open and "Advertise" or "Open for work")
+        work.go = open and O.Advertise or function() O.SetOpen(true) end
+    elseif not open then
+        work.title:SetText("You are closed")
+        work.line:SetText(text)
+        work.main:SetLabel(ready and "Open and advertise" or "Open for work")
+        work.go = ready and O.Advertise or function() O.SetOpen(true) end
+    else
+        work.title:SetText(ready and (O.Posted() and places > 1 and place.name .. " is next" or "Ready to advertise") or ("Next advert in " .. O.Clock()))
+        work.line:SetText(text)
+        work.main:SetLabel(ready and O.Label() or "Posted")
+        work.go = O.Advertise
+        work.time:SetWidth(math.max(1, (INNER - 12) * (1 - wait / O.GAP)))
+    end
+    local on = not (open and (not ready or offered > 0 and not place))
+    if work.main.on ~= on then work.main.on = on; work.main:SetEnabled(on) end
+    work.subject:SetLabel(E.char.advert ~= "" and "My own text" or O.Subject())
+    work.subject:SetEnabled(E.char.advert == "")
+    work.place:SetLabel(O.PlaceNames())
+end
+
+local function refreshWork()
+    refreshHero()
+    local rows = UI.Rows()
+    work.list:SetItems(rows)
+    work.count:SetText(#rows > 0 and #rows or "")
+    work.empty:SetShown(#rows == 0)
+    work.empty.head:SetText(E.char.open and "Waiting for customers" or "No customers yet")
+    work.empty.line:SetText(E.char.open and "Players who whisper you show up here, and so does anyone in chat who asks for something you offer."
+        or "Open for work, and players who whisper you or ask in chat show up here.")
+end
+
+-------------------------------------------------------------------------------
+--  History
+-------------------------------------------------------------------------------
+local log = { bars = {} }
+local BAR_H = 74
+
+local function buildLog(page)
+    local top = T.Card(page)
+    top:SetPoint("TOPLEFT"); top:SetPoint("TOPRIGHT")
+    top:SetHeight(138)
+    log.today = T.Text(top, "hero", "gold")
+    log.today:SetPoint("TOPLEFT", 18, -20)
+    log.jobs = T.Text(top, "sub", "dim")
+    log.jobs:SetPoint("TOPLEFT", 19, -64)
+    log.all = T.Text(top, "sub", "faint")
+    log.all:SetPoint("BOTTOMLEFT", 19, 18)
+    for i = 1, 7 do
+        local b = CreateFrame("Frame", nil, top)
+        b:SetSize(28, BAR_H + 34)
+        b:SetPoint("BOTTOMRIGHT", -18 - (7 - i) * 34, 12)
+        b.day = T.Text(b, "cap", "faint", "CENTER")
+        b.day:SetPoint("BOTTOM")
+        b.rail = T.Fill(b, "BACKGROUND", "raised", 0.45, 1)
+        b.rail:SetSize(20, BAR_H)
+        b.rail:SetPoint("BOTTOM", 0, 20)
+        b.fill = T.Fill(b, "ARTWORK", "accent", 1)
+        b.fill:SetWidth(20)
+        b.fill:SetPoint("BOTTOM", 0, 20)
+        T.OnAccent(function(r, g, bb) b.fill:SetVertexColor(r, g, bb, i == 7 and 1 or 0.55) end)
+        b:EnableMouse(true)
+        T.Tip(b, function(self, t) t:AddLine(self.name); t:AddLine(E.Money(self.paid), 1, 1, 1) end)
+        log.bars[i] = b
+    end
+    local h = T.Text(page, "head")
+    h:SetPoint("TOPLEFT", 2, -158)
+    h:SetText("Finished jobs")
+    local hint = T.Text(page, "sub", "faint", "RIGHT")
+    hint:SetPoint("TOPRIGHT", -2, -160)
+    hint:SetText("Stars are for Handyman users you traded with")
+    log.list = T.List(page, 46, function(parent)
+        local r = CreateFrame("Frame", nil, parent)
+        r.inset = 52
+        r.icon = T.Icon(r, 28)
+        r.icon:SetPoint("LEFT", 14, 0)
+        r.what = T.Text(r, "strong")
+        r.what:SetPoint("TOPLEFT", 52, -7)
+        r.what:SetWidth(240)
+        r.who = T.Text(r, "cap", "faint")
+        r.who:SetPoint("TOPLEFT", 52, -25)
+        r.who:SetWidth(240)
+        r.stars = T.Stars(r, 18, function() return r.key and E.Stars.Mine(r.key, r.side) or 0 end, function(n)
+            E.Stars.Give(r.key, r.side, n)
+        end)
+        r.stars:SetPoint("RIGHT", -112, 0)
+        r.paid = T.Text(r, "strong", "gold", "RIGHT")
+        r.paid:SetPoint("RIGHT", -16, 0)
+        return r
+    end, function(r, h2)
+        r.icon:SetTexture(S.byCode[h2.code] and S.byCode[h2.code].icon)
+        r.what:SetText(h2.what)
+        local hired = h2.side == "hire"
+        r.who:SetText((hired and "By " or "For ") .. h2.who .. ", " .. date("%d %b %H:%M", h2.at))
+        r.paid:SetText(h2.paid <= 0 and "|cff8e8474no gold|r" or hired and ("|cffb9ae9e-" .. E.Money(h2.paid) .. "|r") or E.Money(h2.paid))
+        r.key, r.side = h2.key, hired and "s" or "b"
+        r.stars:SetShown((h2.by == nil or h2.by == E.MyKey()) and E.Stars.May(r.key, r.side))
+        r.stars:Refresh()
+    end)
+    log.list:SetPoint("TOPLEFT", 0, -186)
+    log.list:SetPoint("BOTTOMRIGHT", 0, 0)
+    log.none = T.Text(log.list, "sub", "dim", "CENTER")
+    log.none:SetPoint("CENTER")
+    log.none:SetText("Jobs you finish and services you buy are kept here.")
+end
+
+local function jobs(n) return n == 1 and "1 job" or (n .. " jobs") end
+
+local function refreshLog()
+    local t, rows, week, best = J.Totals(), {}, J.Week(), 1
+    for i = #E.db.history, 1, -1 do rows[#rows + 1] = E.db.history[i] end
+    log.today:SetText(t.today > 0 and E.Money(t.today) or "0g")
+    log.jobs:SetText("Today, from " .. jobs(t.todayJobs))
+    log.all:SetText(("All time %s from %s"):format(E.Money(t.all), jobs(t.jobs)))
+    for _, d in ipairs(week) do best = math.max(best, d.paid) end
+    for i, b in ipairs(log.bars) do
+        local d = week[i]
+        b.name, b.paid = i == 7 and "Today" or d.day, d.paid
+        b.day:SetText(d.day)
+        T.Color(b.day, i == 7 and "text" or "faint")
+        b.fill:SetShown(d.paid > 0)
+        b.fill:SetHeight(math.max(2, BAR_H * d.paid / best))
+    end
+    log.list:SetItems(rows)
+    log.none:SetShown(#rows == 0)
+end
+
+-------------------------------------------------------------------------------
+--  Settings
+-------------------------------------------------------------------------------
+local set = {}
+
+local function buildSettings(page)
+    local sf = T.Scroll(page)
+    sf:SetPoint("TOPLEFT"); sf:SetPoint("BOTTOMRIGHT")
+    set.scroll = sf
+    local y, card, cy = 0, nil, 0
+
+    local function finish()
+        if not card then return end
+        card.last:Hide()
+        card:SetHeight(cy + 2)
+        y = y + cy + 2 + 22
+    end
+    local function group(title)
+        finish()
+        local h = T.Text(sf.body, "head")
+        h:SetPoint("TOPLEFT", 2, -y)
+        h:SetText(title)
+        y = y + 26
+        card = T.Card(sf.body)
+        card:SetPoint("TOPLEFT", 0, -y)
+        card:SetWidth(INNER)
+        cy = 1
+    end
+    local function row(label, help, tall)
+        local r = CreateFrame("Frame", nil, card)
+        local h = tall or (help and 54 or 44)
+        r:SetPoint("TOPLEFT", 1, -cy)
+        r:SetSize(INNER - 2, h)
+        local l = T.Text(r, "strong")
+        l:SetText(label)
+        if help or tall then l:SetPoint("TOPLEFT", 16, -10) else l:SetPoint("LEFT", 16, 0) end
+        if help then
+            local t = T.Text(r, "cap", "faint")
+            t:SetPoint("TOPLEFT", 16, -29)
+            t:SetWidth(440)
+            t:SetText(help)
+        end
+        card.last = T.Line(r, 0.16)
+        card.last:SetPoint("BOTTOMLEFT", 16, 0); card.last:SetPoint("BOTTOMRIGHT", -14, 0)
+        cy = cy + h
+        return r
+    end
+    local function switch(label, help, key, after)
+        local r = row(label, help)
+        local c = T.Switch(r, function() return E.P[key] end, function(v)
+            E.P[key] = v
+            if after then after(v) end
+            UI.Refresh()
+        end)
+        c:SetPoint("RIGHT", -16, 0)
+        set[#set + 1] = c
+    end
+    local function field(label, help, key, after)
+        local r = row(label, help, 92)
+        local f = T.Field(r, INNER - 34, 30, "Automatic")
+        f:SetPoint("BOTTOMLEFT", 16, 12)
+        f:SetMaxLetters(200)
+        f:SetText(E.char[key])
+        f:OnDone(function(t)
+            E.char[key] = E.Clean(t, 200)
+            f:SetText(E.char[key])
+            if after then after() end
+        end)
+    end
+
+    group("Live market")
+    switch("Join the live market", "Shares your name, class, offers, jobs, bids and stars with other Handyman users.", "market", function(v) E.Fire("SWITCH_MARKET", v) end)
+    switch("Pop up new jobs and lower bids", "Posted jobs you can do, and players who bid under you.", "jobPopups")
+    switch("Show my zone", nil, "zone")
+    switch("Let others rate me", "When off, other Handyman users drop your stars and can't give new ones.", "rated", function() E.Fire("SWITCH_RATED") end)
+    switch("Whisper window", "Talks with customers get their own window with tabs.", "talk")
+
+    group("Finding customers")
+    switch("Read public chat", "Lists players who ask for something you offer.", "readChat")
+    switch("Read whispers while open", "Whispers that name your service, and any first whisper soon after an advert.", "readWhispers")
+    switch("Pop up new customers", nil, "popups")
+    switch("Play a sound", nil, "sound")
+    switch("Invite when I reply", "When off, invite from the job bar or the whisper window once they answer.", "inviteOnAccept")
+    local hidden = row("Hidden players", "Right-click a customer to hide them for good.")
+    set.hidden = T.Button(hidden, "Show again", 104, 28, function() wipe(E.db.hidden); UI.Refresh() end)
+    set.hidden:SetPoint("RIGHT", -16, 0)
+
+    group("Adverts")
+    switch("Link my recipes", "Players click it to see all you make. Open the profession once per login.", "link", O.Changed)
+    switch("Small bar on screen", "Shows while you are open, with the Advertise button.", "offerBar", O.RefreshBar)
+    switch("Stay open after I log in again", nil, "stayOpen")
+    field("My own advert", "Leave it empty and Handyman writes it from your services and prices.", "advert", O.Changed)
+    field("My own reply", "{what} and {price} are filled in for you.", "reply")
+
+    group("Look")
+    local size = row("Window size")
+    local ch = T.Choice(size, { { 0.85, "Small" }, { 1, "Normal" }, { 1.15, "Large" } }, 72, function() return E.P.scale end, function(v)
+        E.P.scale = v
+        T.Rescale()
+    end)
+    ch:SetPoint("RIGHT", -16, 0)
+    local see = row("Window background")
+    local sl = T.Slider(see, 176, 0.4, 1, 0.01, function() return E.P.windowAlpha end, function(v)
+        E.P.windowAlpha = v
+        T.RefreshLooks()
+    end, function(v) return math.floor(v * 100 + 0.5) .. "%" end)
+    sl:SetPoint("RIGHT", -16, 0)
+    if T.HasEUI() then
+        switch("Use EllesmereUI's font", "The accent colour always follows EllesmereUI.", "euiFont", T.RefreshFonts)
+    end
+    local mm = row("Minimap button")
+    local c = T.Switch(mm, function() return E.P.minimap.show end, function(v)
+        E.P.minimap.show = v
+        E.Fire("OPTIONS_CHANGED")
+    end)
+    c:SetPoint("RIGHT", -16, 0)
+    set[#set + 1] = c
+
+    group("Help")
+    local bug = row("Report a problem", "Something broken or odd? Write it down and Handyman adds the details.")
+    T.Button(bug, "Report", 104, 28, function() E.Report.Open() end):SetPoint("RIGHT", -16, 0)
+    finish()
+    set.tall = y - 20
+end
+
+local function refreshSettings()
+    set.scroll:SetTall(set.tall)
+    for _, c in ipairs(set) do c:Refresh() end
+    local n = 0
+    for _ in pairs(E.db.hidden) do n = n + 1 end
+    set.hidden:SetLabel(n > 0 and ("Show " .. n .. " again") or "None")
+    set.hidden:SetEnabled(n > 0)
+end
+
+-------------------------------------------------------------------------------
+--  Window
+-------------------------------------------------------------------------------
+local DEF = {
+    { "market", "Market", "bids", "", E.MarketPage.Build, E.MarketPage.Refresh },
+    { "offer", "Work", "work", "Advertise, and take care of who answers.", buildWork, refreshWork },
+    { "services", "Services", "shop", "Switch on what you offer. No price means tips.", E.ServicesPage.Build, E.ServicesPage.Refresh },
+    { "log", "History", "coins", "Your gold, your jobs, and the stars you gave.", buildLog, refreshLog },
+    { "settings", "Settings", "gear", "Changes are saved right away.", buildSettings, refreshSettings },
+}
+
+local function navButton(parent, d, y)
+    local b = CreateFrame("Button", nil, parent)
+    b:SetPoint("TOPLEFT", 1, y); b:SetPoint("TOPRIGHT", -1, y)
+    b:SetHeight(40)
+    b.wash = T.Fill(b, "BACKGROUND", "accent", 1, 1)
+    b.wash:SetAllPoints()
+    b.bar = T.Fill(b, "ARTWORK", "accent", 1)
+    b.bar:SetPoint("TOPLEFT"); b.bar:SetPoint("BOTTOMLEFT")
+    b.bar:SetWidth(3)
+    b.glyph = T.Glyph(b, d[3], 18, "dim")
+    b.glyph:SetPoint("LEFT", 22, 0)
+    b.text = T.Text(b, "body", "dim")
+    b.text:SetPoint("LEFT", 52, 0)
+    b.text:SetText(d[2])
+    T.Hover(b)
+    function b:Paint()
+        local on = current == d[1]
+        self.wash:SetShown(on); self.bar:SetShown(on)
+        T.Color(self.text, on and "text" or "dim")
+        if on then self.glyph:SetVertexColor(T.GetAccent()) else T.Color(self.glyph, "dim") end
+    end
+    T.OnAccent(function(r, g, bb)
+        T.Gradient(b.wash, "HORIZONTAL", { r, g, bb }, 0.20, { r, g, bb }, 0)
+        b.bar:SetVertexColor(r, g, bb, 1)
+        b:Paint()
+    end)
+    b:SetScript("OnClick", function() UI.Show(d[1]) end)
+    return b
+end
+
+local function buildSide()
+    local f = CreateFrame("Frame", nil, win)
+    f:SetPoint("TOPLEFT"); f:SetPoint("BOTTOMLEFT")
+    f:SetWidth(SIDE)
+    T.Fill(f, "BACKGROUND", "side", 0.62, -2):SetAllPoints()
+    local line = T.Fill(f, "BORDER", "bronze", 0.28)
+    line:SetWidth(1)
+    line:SetPoint("TOPRIGHT"); line:SetPoint("BOTTOMRIGHT")
+    local logo = T.Color(T.Art(f, "emblem", 34, 34), "gold")
+    logo:SetPoint("TOPLEFT", 16, -23)
+    local word = T.Color(T.Art(f, "wordmark", 128, 16), "gold")
+    word:SetPoint("LEFT", logo, "RIGHT", 9, 0)
+    side.nav = {}
+    for i, d in ipairs(DEF) do side.nav[d[1]] = navButton(f, d, -HEAD - 14 - (i - 1) * 42) end
+    side.badge = T.Text(side.nav.offer, "strong", "text", "RIGHT")
+    side.badge:SetPoint("RIGHT", -18, 0)
+
+    local rule = T.Line(f, 0.22)
+    rule:SetPoint("BOTTOMLEFT", 16, 92); rule:SetPoint("BOTTOMRIGHT", -16, 92)
+    side.state = T.Text(f, "strong")
+    side.state:SetPoint("BOTTOMLEFT", 20, 62)
+    side.switch = T.Switch(f, function() return E.char.open end, function(v)
+        if not O.SetOpen(v) then UI.Show("services") end
+    end)
+    side.switch:SetPoint("BOTTOMRIGHT", -18, 59)
+    local l = T.Text(f, "sub", "faint")
+    l:SetPoint("BOTTOMLEFT", 20, 28)
+    l:SetText("Today")
+    side.today = T.Text(f, "strong", "gold", "RIGHT")
+    side.today:SetPoint("BOTTOMRIGHT", -18, 28)
+end
+
+local function refreshSide()
+    local n = #UI.Rows()
+    side.badge:SetText(n > 0 and n or "")
+    side.state:SetText(E.char.open and "Open for work" or "Closed")
+    T.Color(side.state, E.char.open and "text" or "dim")
+    side.switch:Refresh()
+    side.today:SetText(E.Money(J.Totals().today) == "0" and "0g" or E.Money(J.Totals().today))
+end
+
+local function build()
+    win = T.Window({ name = "Handyman_Window", width = W, height = H, store = E.P.window, escape = true })
+    buildSide()
+    local head = CreateFrame("Frame", nil, win)
+    head:SetPoint("TOPLEFT", SIDE, 0); head:SetPoint("TOPRIGHT")
+    head:SetHeight(HEAD)
+    win.title = T.Text(head, "title")
+    win.title:SetPoint("TOPLEFT", PAD, -17)
+    win.sub = T.Text(head, "sub", "dim")
+    win.sub:SetPoint("TOPLEFT", PAD, -46)
+    local line = T.Line(head, 0.34)
+    line:SetPoint("BOTTOMLEFT"); line:SetPoint("BOTTOMRIGHT")
+    T.Glow(head, line, 300, 120)
+    win.close = T.IconButton(head, "close", 30, function() win:Hide() end, nil, "red")
+    win.close:SetPoint("TOPRIGHT", -16, -20)
+    win.report = T.IconButton(head, "bug", 30, function() E.Report.Open() end, "Report a problem")
+    win.report:SetPoint("RIGHT", win.close, "LEFT", -2, 0)
+    for _, d in ipairs(DEF) do
+        local page = CreateFrame("Frame", nil, win)
+        page:SetPoint("TOPLEFT", SIDE + PAD, -HEAD - 20)
+        page:SetPoint("BOTTOMRIGHT", -PAD, PAD)
+        page:Hide()
+        d[5](page, INNER)
+        pages[d[1]] = page
+    end
+end
+
+function UI.SetSub(text) win.sub:SetText(text) end
+
+-- The page on screen, nil while the window is closed
+function UI.Page() return UI.IsShown() and current or nil end
+
+function UI.IsShown() return win ~= nil and win:IsShown() end
+
+local function refresh()
+    if not UI.IsShown() then return end
+    refreshSide()
+    for _, d in ipairs(DEF) do if d[1] == current then d[6]() end end
+end
+
+local queued
+function UI.Refresh()
+    if queued then return end
+    queued = true
+    C_Timer.After(0.05, function()
+        queued = nil
+        refresh()
+    end)
+end
+
+function UI.Show(name)
+    local moved = current ~= name
+    current = name
+    for _, d in ipairs(DEF) do
+        local p = pages[d[1]]
+        p:SetShown(d[1] == name)
+        side.nav[d[1]]:Paint()
+        if d[1] == name then
+            win.title:SetText(d[2])
+            win.sub:SetText(d[4])
+            if moved then T.Move("page", 0.16, function(a) p:SetAlpha(a) end) else p:SetAlpha(1) end
+        end
+    end
+    refresh()
+end
+
+function UI.Open(name)
+    if not win then build() end
+    win:Show()
+    UI.Show(name or current)
+end
+
+function UI.Toggle()
+    if UI.IsShown() then win:Hide() else UI.Open() end
+end
+
+-- Once a second: the advert's countdown, and channels joined or left
+function UI.Tick()
+    if not UI.IsShown() then return end
+    if current == "offer" then refreshHero() elseif current == "market" then E.MarketPage.Tick() end
+end
+
+for _, msg in ipairs({ "JOBS", "LEAD", "OPEN", "SERVICES", "MARKET", "STARS" }) do
+    E.On(msg, UI.Refresh)
+end

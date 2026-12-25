@@ -1,0 +1,15 @@
+package-as: Handyman
+
+manual-changelog:
+  filename: CHANGELOG.md
+  markup-type: markdown
+
+license-output: LICENSE.txt
+
+enable-nolib-creation: no
+
+ignore:
+  - README.md
+  - AGENTS.md
+  - CHANGELOG.md
+  - art

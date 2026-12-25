@@ -1,0 +1,65 @@
+# Handyman changelog
+
+## 0.9.1 - 2026-12-25
+- New code for placing the minimap button and for reading player names. Nothing works differently for you.
+
+## 0.9.0 - 2026-12-25
+- Report a problem: a bug button at the top of the window, in Settings, and `/handy report`. Write what went wrong; Handyman adds versions, settings and recent errors, and gives you a filled-in GitHub report or plain text to copy. No player names are added.
+- Handyman tells you once when something goes wrong inside it.
+
+## 0.8.1 - 2026-12-25
+- Only Handyman users can be rated. Customers without the addon get no stars and no rating window.
+
+## 0.8.0 - 2026-12-25
+- The live market starts off. The Market page says what is shared and has a button to join. Everything else works without it, sellers seen in chat too.
+- Invite when I reply starts off. New invite buttons on the job bar and in the whisper window.
+- Stars only after a completed trade with that player.
+- New setting: Let others rate me. When it is off, other Handyman users drop your stars and can't give new ones.
+- Settings you already have stay as they are.
+
+## 0.7.0 - 2026-12-25
+- Services and channels for the advert are dropdown menus with ticks. Tick as many as you like.
+- With more than one channel, each click posts in the next one.
+- Adverts only go to Trade, and to the services channel where there is one, because Blizzard's advertising rules allow no other. Portals and other class services go to the services channel when you are in it.
+
+## 0.6.0 - 2026-12-25
+- New for mages: Portal with pickup. You travel to the customer with a Scroll of Liminal Passage, then open their portal. Own switch and price in the class section.
+- The class section also lists what your class can learn but you have not yet, greyed out.
+- The job bar takes you through it: Go to them, then Open portal. It says what is missing (scroll, party, resting).
+- The portal is picked from what the customer writes; the arrows on the job bar change it.
+
+## 0.5.0 - 2026-12-25
+- Offers go by recipe. Services lists what each profession can make, each with its own switch and price. Only top enchants start switched on.
+- Top enchants you don't have yet are listed greyed out. Stat enchants show the stat: INT, ALL STATS, SP.
+- Your class has its own section: portals, food and water, summons, lockpicking.
+- The advert names what is switched on.
+- Market: search a recipe, see everything one player offers, and post a job for one recipe. Players who already sell it show up at their list price next to the bids.
+- A whisper window with a tab for each customer. It can be switched off.
+- Popups are always on top.
+- The small advert bar can be closed. Show it again from Work, Settings or /handy bar.
+- Everybody needs 0.5.0 to see each other on the market.
+
+## 0.4.0 - 2026-12-25
+- New Market page, live between all Handyman users: who offers what right now, for how much, with zone and stars. Cheapest first. Go lower puts your price just under the cheapest other one.
+- Players who sell a service in public chat are listed too, marked as seen in chat.
+- Post a job: say what you need and the most you pay. Providers bid lower and lower, everybody sees the lowest bid, and you pick one.
+- A popup when somebody bids under you, with one button to go lower.
+- Stars for both sides after a job, one to five, no comments. Change or take them back any time in History.
+- Earnings is now History and also lists services you paid for.
+- New settings: join the live market, job popups, show my zone.
+- /handy test now fills the market with made-up players who bid and answer.
+
+## 0.3.0 - 2026-12-25
+- New look for every window: warm dark metal with bronze lines and gold corners, Inter type, own art and icons. It sits beside EllesmereUI and Polestar, and follows EllesmereUI's accent colour live.
+- The main window has a side column and four pages: Work, Services, Earnings and Settings.
+- Work opens with one card that says what to do next, with one gold button.
+- An open or closed switch and today's gold are always in view.
+- Earnings shows the last seven days.
+- New settings: window size, and EllesmereUI's font.
+- The popup, job bar and advert bar are redrawn to match.
+
+## 0.2.0
+Now only about offering your own services. New: advert line with details, prices and a clickable recipe list, channel picker, small advert bar, customers from whispers, own reply text, Add my target. Removed: finding providers, search, open requests, offers and the hidden channel.
+
+## 0.1.0
+First beta: Find, Work, Log and Settings tabs, 12 services, recipe search, open requests, job bar, chat reader.

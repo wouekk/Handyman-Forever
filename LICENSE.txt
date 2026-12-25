@@ -1,0 +1,12 @@
+Handyman
+Copyright (c) 2026 Marcin W. All rights reserved.
+
+You may download and use this addon to play World of Warcraft, and read its
+code. Without the author's written permission you may not copy its code, text
+or artwork into other projects, make other works from it, or republish it,
+changed or unchanged.
+
+Third-party parts keep their own licences:
+- Inter font, SIL Open Font License 1.1: Media/Fonts/Inter-OFL.txt
+- Cinzel font (used for the wordmark), SIL Open Font License 1.1: Media/Fonts/Cinzel-OFL.txt
+- Lucide icons, ISC License: Media/Lucide-LICENSE.txt

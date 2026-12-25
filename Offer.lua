@@ -1,0 +1,311 @@
+-------------------------------------------------------------------------------
+--  Handyman / Offer.lua
+--  Being open for work, the advert line, and the small bar that posts it.
+--  The game only lets a chat line out on a click, so nothing posts by itself:
+--  the bar shows when the next advert may go.
+-------------------------------------------------------------------------------
+local _, ns = ...
+local E = ns.E
+local S, T = E.Services, E.Theme
+
+local O = {}
+E.Offer = O
+
+O.GAP = 180            -- seconds between adverts in the same channel
+O.MAX = 250            -- bytes in one chat line
+
+function O.SetOpen(on)
+    if on and #S.Offered() == 0 then
+        E.Print("Switch on at least one service first.")
+        return false
+    end
+    E.char.open = on
+    E.Fire("OPEN")
+    return true
+end
+
+-- After a change to the ticks or prices
+function O.Changed()
+    if E.char.open and #S.Offered() == 0 then O.SetOpen(false) end
+    E.Fire("OPEN")
+end
+
+-------------------------------------------------------------------------------
+--  The line
+-------------------------------------------------------------------------------
+local NAMES = { po = "Portals", fw = "Mage food and water", su = "Summons", tp = "Portal with pickup (I come to your inn)" }
+
+local services = false       -- am I in a services channel?
+
+function O.InAdvert(code) return E.char.adSkip[code] ~= true end
+
+-- Class services go to the services channel where there is one, the rest to Trade
+local function fits(s, place)
+    if place.kind == "services" then return s.class ~= nil end
+    return not (s.class and services)
+end
+
+-- How the line writes one thing: "Crusader", "Bracer INT +9", "Stormwind"
+local function short(code, id)
+    if id == 0 then return "and more" end
+    if code == "en" then
+        local full, bare = S.Label(code, id), S.Label(code, id, true)
+        return full:find("^Weapon: %u%l") and bare or (full:gsub(": ", " ", 1))
+    end
+    return (S.Label(code, id):gsub("^[^:]+: ", ""))
+end
+
+-- place: one of O.Places(). Without one, everything that is ticked.
+function O.Text(noLink, place)
+    if E.char.advert ~= "" then return E.char.advert end
+    local list = {}
+    for _, s in ipairs(S.Offered()) do
+        if O.InAdvert(s.code) and (not place or fits(s, place)) then list[#list + 1] = s end
+    end
+    if #list == 0 then return "" end
+    local parts, craft = {}, false
+    for i, s in ipairs(list) do
+        local rank, on = S.mine[s.code].rank, S.OnList(s.code)
+        -- one price for all goes in front, different prices behind each thing
+        local same = on[1].price
+        for _, it in ipairs(on) do if it.price ~= same then same = nil end end
+        local p = { name = NAMES[s.code] or s.name, rank = rank > 0 and " " .. rank or "", on = {}, n = 0, code = s.code,
+            price = same and same > 0 and " (" .. E.Money(same) .. ")" or "" }
+        if not S.Single(s.code) and s.code ~= "fw" and not (#on == 1 and on[1].id == 0) then
+            for _, it in ipairs(on) do
+                p.on[#p.on + 1] = short(s.code, it.id) .. (not same and it.price > 0 and " " .. E.Money(it.price) or "")
+            end
+        end
+        parts[i] = p
+        craft = craft or (s.line ~= nil and s.code ~= "lo")
+    end
+    local tail = craft and ". Your mats, tips welcome. Whisper me!" or ". Whisper me!"
+    local function whole()
+        local out = {}
+        for i, p in ipairs(parts) do
+            local t = (p.link or p.name .. p.rank) .. p.price
+            if p.n > 0 then
+                t = t .. ": " .. table.concat(p.on, ", ", 1, p.n)
+                if p.n < #p.on then t = t .. " +" .. (#p.on - p.n) .. " more" end
+            end
+            out[i] = t
+        end
+        return "WTS " .. table.concat(out, "; ") .. tail
+    end
+    while #parts > 1 and #whole() > O.MAX do parts[#parts] = nil end
+    -- my recipe list as a link anybody can click, where it still fits
+    if E.P.link and not noLink then
+        for _, p in ipairs(parts) do
+            p.link = S.links[p.code]
+            if p.link and #whole() > O.MAX then p.link = nil end
+        end
+    end
+    -- every service names its things in turn, as long as they fit
+    local grew = true
+    while grew do
+        grew = false
+        for _, p in ipairs(parts) do
+            if p.n < #p.on and not p.full then
+                p.n = p.n + 1
+                if #whole() > O.MAX then p.n = p.n - 1; p.full = true else grew = true end
+            end
+        end
+    end
+    return whole()
+end
+
+-------------------------------------------------------------------------------
+--  Where. Blizzard's advertising rules (support article 187406, read 25 Dec
+--  2026) allow items and profession services in Trade chat only. Where the game
+--  has a services channel, portals, summons and the like belong there. So no
+--  other channel can be ticked, and one click posts in one channel.
+-------------------------------------------------------------------------------
+-- Channels that addons talk in
+local function hiddenChannel(name)
+    return E.Net.IsOurs(name) or name:find("^Wuber") or name:find("^PSZ%w+$") or name == "PSGroupFinder"
+        or name:lower():find("^layer") or name:lower():find("defense")
+end
+
+local TRADE, SERVICES = 2, 42          -- the game's numbers for these channels, in every language
+local function kindOf(id, name)
+    local info = E.Call(C_ChatInfo and C_ChatInfo.GetChannelInfoFromIdentifier, tostring(id))
+    local zone = type(info) == "table" and E.Num(info.zoneChannelID)
+    local low = name:lower()
+    if zone == SERVICES or low == "services" or low:find("^trade %(services%)") then return "services" end
+    if zone == TRADE or low == "trade" or low:find("^trade %-") then return "trade" end
+end
+
+-- Every public channel I'm in: { id, name, kind }. Only those with a kind take adverts.
+function O.Places()
+    local out, list = {}, { E.Call(GetChannelList) }
+    services = false
+    for i = 1, table.maxn(list), 3 do
+        local id, name = E.Num(list[i]), E.Str(list[i + 1])
+        if id and name and not hiddenChannel(name) then
+            local kind = kindOf(id, name)
+            if kind == "services" then services = true end
+            out[#out + 1] = { id = id, kind = kind, name = kind == "services" and "Services" or (name:gsub(" %- .*$", "")) }
+        end
+    end
+    return out
+end
+
+function O.InPlace(p) return p.kind ~= nil and E.P.adSkip[p.kind] ~= true end
+
+-- The ticked channels that have something to say
+function O.Queue()
+    local out = {}
+    for _, p in ipairs(O.Places()) do
+        if O.InPlace(p) and (#S.Offered() == 0 or O.Text(true, p) ~= "") then out[#out + 1] = p end
+    end
+    return out
+end
+
+local postedAt, lastPost = {}, -1e6
+local function wait(p) return math.max(0, math.ceil(O.GAP - (GetTime() - (postedAt[p.name] or -1e6)))) end
+
+-- The channel the next click posts in, or nil; and how many are ticked
+function O.Place()
+    local best, queue = nil, O.Queue()
+    for _, p in ipairs(queue) do if not best or wait(p) < wait(best) then best = p end end
+    return best, #queue
+end
+function O.Wait()
+    local p = O.Place()
+    return p and wait(p) or 0
+end
+function O.Posted() return GetTime() - lastPost < O.GAP end
+function O.JustAdvertised() return GetTime() - lastPost < 600 end
+
+-- "Advertise", or with more channels the one that comes next
+function O.Label()
+    local p, n = O.Place()
+    return p and n > 1 and "Post in " .. p.name or "Advertise"
+end
+
+O.NOWHERE = "Adverts are only allowed in Trade chat. Go to a city, and tick Trade here."
+
+-- Called from a click only
+function O.Advertise()
+    if #S.Offered() == 0 then E.Print("Switch on at least one service first.") return end
+    local p = O.Place()
+    if not p then E.Print(O.NOWHERE) return end
+    if wait(p) > 0 then E.Print("You can post in %s again in %d seconds.", p.name, wait(p)) return end
+    -- should the game refuse the recipe link, the plain line goes instead
+    if not E.Say(O.Text(false, p), "CHANNEL", p.id) and not E.Say(O.Text(true, p), "CHANNEL", p.id) then return end
+    postedAt[p.name], lastPost = GetTime(), GetTime()
+    if not E.char.open then O.SetOpen(true) end      -- so the answers are caught
+    E.Fire("OPEN")
+end
+
+function O.Clock()
+    local w = O.Wait()
+    return ("%d:%02d"):format(math.floor(w / 60), w % 60)
+end
+
+-------------------------------------------------------------------------------
+--  The two menus on the Work page: { label, note, tip, on, dead, click }
+-------------------------------------------------------------------------------
+-- One tick always stays: an advert without a service or a channel is none
+local function only(list, on)
+    local n = 0
+    for _, v in ipairs(list) do if on(v) then n = n + 1 end end
+    return n <= 1
+end
+
+function O.ServiceMenu()
+    local out, list = {}, S.Offered()
+    local function on(s) return O.InAdvert(s.code) end
+    for i, s in ipairs(list) do
+        out[i] = { label = s.name, note = #S.OnList(s.code) .. " on", on = on(s), click = function()
+            if on(s) and only(list, on) then return end
+            E.char.adSkip[s.code] = on(s) or nil
+            E.Fire("OPEN")
+        end }
+    end
+    return out
+end
+
+function O.PlaceMenu()
+    local out, list = {}, O.Places()
+    for i, p in ipairs(list) do
+        out[i] = { label = p.name, on = O.InPlace(p), dead = not p.kind, note = not p.kind and "No adverts" or nil,
+            tip = not p.kind and "Blizzard only allows adverts in Trade chat, and in the services channel where there is one."
+                or p.kind == "services" and "For portals, food, summons and lockpicking."
+                or services and "For professions. Portals and other class services go to Services." or nil,
+            click = function()
+                if O.InPlace(p) and only(list, O.InPlace) then return end
+                E.P.adSkip[p.kind] = O.InPlace(p) or nil
+                E.Fire("OPEN")
+            end }
+    end
+    return out
+end
+
+function O.Subject()
+    local list, n, name = S.Offered(), 0, nil
+    for _, s in ipairs(list) do if O.InAdvert(s.code) then n = n + 1; name = s.name end end
+    return n == 1 and name or n == #list and "All services" or n .. " services"
+end
+
+function O.PlaceNames()
+    local names = {}
+    for _, p in ipairs(O.Places()) do if O.InPlace(p) then names[#names + 1] = p.name end end
+    return #names > 0 and table.concat(names, ", ") or "No channel"
+end
+
+-------------------------------------------------------------------------------
+--  The small bar, on screen while open for work
+-------------------------------------------------------------------------------
+local bar
+local function build()
+    bar = T.Window({ name = "Handyman_OfferBar", width = 336, height = 44, store = E.P.offerPos, corner = 18, defPoint = "TOP", defY = -130 })
+    bar.logo = T.Color(T.Art(bar, "emblem", 28, 28), "gold")
+    bar.logo:SetPoint("LEFT", 11, 0)
+    bar.ad = T.Button(bar, "", 148, 28, O.Advertise, "gold", "shout")
+    bar.ad:SetPoint("LEFT", 48, 0)
+    T.Tip(bar.ad, function(_, t)
+        local p = O.Place()
+        t:AddLine(p and "Posts this in " .. p.name or "No channel to post in")
+        t:AddLine(p and O.Text(false, p) or O.NOWHERE, 1, 1, 1, true)
+    end)
+    bar.open = T.Button(bar, "", 100, 28, function() E.UI.Toggle() end, "plain")
+    bar.open:SetPoint("LEFT", bar.ad, "RIGHT", 6, 0)
+    bar.close = T.IconButton(bar, "close", 22, function()
+        O.ShowBar(false)
+        E.Print("The advert bar is hidden, you are still open. Show it again on the Work page, or with /handy bar.")
+    end, "Hide this bar. You stay open for work.")
+    bar.close:SetPoint("RIGHT", -6, 0)
+end
+
+function O.ShowBar(on)
+    E.P.offerBar = on
+    O.RefreshBar()
+    E.UI.Refresh()
+end
+
+function O.RefreshBar()
+    if not E.char then return end
+    if not (E.char.open and E.P.offerBar) then
+        if bar then bar:Hide() end
+        return
+    end
+    if not bar then build() end
+    local ready = O.Wait() == 0
+    bar.ad:SetLabel(ready and O.Label() or ("Again in " .. O.Clock()))
+    if bar.ad.ready ~= ready then
+        bar.ad.ready = ready
+        bar.ad:SetKind(ready and "gold" or "plain")
+        bar.ad:SetEnabled(ready)
+    end
+    local n = #E.UI.Rows()
+    bar.open:SetLabel(n == 1 and "1 customer" or n > 1 and (n .. " customers") or "Window")
+    bar:Show()
+end
+for _, m in ipairs({ "OPEN", "LEAD", "JOBS", "SERVICES" }) do E.On(m, O.RefreshBar) end
+E.On("LOGIN", function()
+    C_Timer.NewTicker(1, function()
+        O.RefreshBar()
+        E.UI.Tick()
+    end)
+end)

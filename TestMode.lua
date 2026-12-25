@@ -1,0 +1,126 @@
+-------------------------------------------------------------------------------
+--  Handyman / TestMode.lua
+--  /handy test fills the market and the customer list with made-up players, so
+--  everything can be tried alone. They bid, undercut and answer. Nothing is sent
+--  for them, and until they are cleared your own offers and job stay private.
+--  /handy test clear removes them.
+-------------------------------------------------------------------------------
+local _, ns = ...
+local E = ns.E
+local X = {}
+E.Test = X
+
+local function person(name, class, map)
+    return { key = E.Key(name), addr = name, name = name, class = class, map = map, demo = true }
+end
+
+local function clear()
+    local M = E.Market
+    if X.on and not X.wasOpen then E.char.open = false end
+    X.on = nil
+    for k, v in pairs(E.Reader.wanted) do if v.demo then E.Reader.wanted[k] = nil end end
+    for _, list in ipairs({ E.char.jobs, E.char.orders }) do
+        for i = #list, 1, -1 do if list[i].demo then table.remove(list, i) end end
+    end
+    for k, d in pairs(M.offers) do if d.demo then M.offers[k] = nil; E.db.ratings["s:" .. k], E.db.users[k] = nil, nil end end
+    for k, j in pairs(M.jobs) do if j.demo then M.jobs[k] = nil; E.db.ratings["b:" .. k], E.db.users[k] = nil, nil end end
+    if E.char.job and E.char.job.demo then E.char.job = nil end
+    E.Fire("LEAD"); E.Fire("JOBS"); E.Fire("OPEN")
+end
+
+-- Made-up stars, only on made-up players
+local function stars(key, side, ...)
+    local list = {}
+    for i, n in ipairs({ ... }) do list["demo " .. i] = { n, time() } end
+    E.db.ratings[side .. ":" .. key] = list
+    E.db.users[key] = time()
+end
+
+local function market(code, recipe)
+    local M = E.Market
+    local function offer(name, class, map, list, ...)
+        local d = person(name, class, map)
+        d.list, d.till = list, GetTime() + 3600
+        M.offers[d.key] = d
+        stars(d.key, "s", ...)
+    end
+    offer("Demo Alden", "PRIEST", 1453, { en = { price = 12000, rank = 300, items = { [20034] = 22000, [23804] = 18000, [20025] = 15000, [1248661] = 12000 } } }, 5, 5, 4, 5, 5, 5)
+    offer("Demo Brisa", "MAGE", 1453, { en = { price = 14500, rank = 295, items = { [20034] = 24500, [20025] = 14500, [20023] = 9000 } }, po = { price = 5000, rank = 0, items = { [11416] = 5000, [11419] = 6000 } } }, 4, 3, 5)
+    offer("Demo Corvin", "ROGUE", 1455, { lo = { price = 1500, rank = 300, items = { [0] = 1500 } } }, 5, 5)
+    offer("Demo Dagna", "WARRIOR", 1455, { bs = { price = 20000, rank = 300, items = { [0] = 20000 } } })
+    local function job(name, class, c, id, text, price, ...)
+        local j = person(name, class, 1453)
+        j.id, j.recipe, j.code, j.text, j.price, j.at, j.till, j.seen, j.bids = 1, id, c, text, price, time() - 120, time() + 1500, GetTime(), {}
+        for i, b in ipairs({ ... }) do
+            local p = person(b[1], b[2])
+            p.price, p.rank, p.at = b[3], 300, time() - 60 + i
+            j.bids[p.key] = p
+        end
+        M.jobs[j.key] = j
+        stars(j.key, "b", 5, 4, 5)
+    end
+    job("Demo Elric", "PALADIN", code, recipe, "I have the mats", 25000, { "Demo Alden", "PRIEST", 22000 }, { "Demo Brisa", "MAGE", 19500 })
+    job("Demo Fenna", "HUNTER", "lo", 0, "Three lockboxes", 0)
+    E.Fire("MARKET")
+end
+
+-- How the made-up players answer
+function X.Asked(who)
+    C_Timer.After(3, function()
+        local o = E.Market.Order(who.key)
+        if not o or not o.demo then return end
+        o.state = "taken"
+        E.Bar.Note(o.name .. " takes your job", "They whisper you now. Pay them in the trade window.", o.code)
+        E.Fire("MARKET")
+    end)
+end
+
+local function bidOn(job, name, class, price)
+    local p = person(name, class)
+    p.price, p.rank, p.at = price, 300, time()
+    job.bids[p.key] = p
+    E.Fire("MARKET")
+    return p
+end
+
+function X.Bid(job, mine)
+    if job.fought then return end
+    job.fought = true
+    C_Timer.After(5, function()
+        local under = E.Market.Under(mine.price)
+        if not under or not E.Market.jobs[job.key] or job.bids[mine.key] ~= mine then return end
+        E.Fire("OUTBID", job, bidOn(job, "Demo Alden", "PRIEST", under))
+    end)
+end
+
+function X.Posted(job)
+    local start = job.price > 0 and job.price or 20000
+    for i, b in ipairs({ { "Demo Brisa", "MAGE", 1 }, { "Demo Alden", "PRIEST", 0.9 }, { "Demo Brisa", "MAGE", 0.8 } }) do
+        C_Timer.After(i * 3, function()
+            if E.char.job == job then E.Fire("BID", job, bidOn(job, b[1], b[2], math.max(1, math.floor(start * b[3])))) end
+        end)
+    end
+end
+
+function X.Run(off)
+    clear()
+    if off then E.Print("Demo players removed.") return end
+    X.on, X.wasOpen = true, E.char.open
+    local offered = E.Services.Offered()
+    local code = offered[1] and offered[1].code or "en"
+    local first = offered[1] and E.Services.OnList(code)[1]
+    market(code, first and first.id or code == "en" and 20034 or 0)
+    if #offered > 0 then
+        if not E.char.open then E.Offer.SetOpen(true) end
+        local function lead(name, class, s, text, whisper)
+            local row = person(name, class)
+            row.id, row.code, row.text, row.at, row.whisper = row.key .. "/" .. s.code, s.code, text, time(), whisper
+            E.Reader.wanted[row.id] = row
+            E.Fire("LEAD", row, true)
+        end
+        lead("Demo Customer", "PALADIN", offered[#offered], "LF " .. offered[#offered].name:lower() .. ", will tip")
+        lead("Demo Whisperer", "HUNTER", offered[1], "hey, can you do " .. offered[1].name:lower() .. "?", true)
+    end
+    E.UI.Open("market")
+    E.Print("Demo players added. /handy test clear removes them.")
+end
