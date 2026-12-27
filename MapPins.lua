@@ -118,14 +118,14 @@ local function services(d)
     for _, s in ipairs(S.list) do
         local o = d.list[s.code]
         if o then
-            local low, n, same = nil, 0, true
-            for _, p in pairs(o.items) do
+            local low, n, same, pack = nil, 0, true, nil
+            for id, p in pairs(o.items) do
                 n = n + 1
                 if low and p ~= low then same = false end
-                if not low or p < low then low = p end
+                if not low or p < low then low, pack = p, o.packs and o.packs[id] end
             end
             low = low or o.price or 0
-            out[#out + 1] = { s.name .. ((o.rank or 0) > 0 and T.Code("dim") .. " " .. o.rank .. "|r" or ""), (n > 1 and not same and low > 0 and "from " or "") .. E.PriceText(low) .. (S.ByStack(s.code) and " a stack" or "") }
+            out[#out + 1] = { s.name .. ((o.rank or 0) > 0 and T.Code("dim") .. " " .. o.rank .. "|r" or ""), (n > 1 and not same and low > 0 and not pack and "from " or "") .. (pack and S.Stacks(pack[1]) .. " for " .. E.PriceText(pack[2]) or E.PriceText(low)) }
         end
     end
     return out

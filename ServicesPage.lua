@@ -54,7 +54,7 @@ end
 -- saved before another one comes
 local function finishPrices()
     ui.base:ClearFocus()
-    for _, r in ipairs(ui.list.rows) do r.price:ClearFocus() end
+    for _, r in ipairs(ui.list.rows) do r.price:ClearFocus(); r.stacks:ClearFocus() end
 end
 
 local function sectionButton(i)
@@ -97,6 +97,11 @@ local function savePrice(text, set)
     O.Changed()
 end
 
+-- A price was moved to the limit
+local function limited(it, n, v)
+    E.Print("%s costs %s, so %s is now %s.", S.byCode[it.code].name, S.LimitText(it.code), S.Stacks(n), E.Money(v))
+end
+
 local function makeRow(parent)
     local r = CreateFrame("Frame", nil, parent)
     r.head = T.Text(r, "cap", "faint")
@@ -124,9 +129,42 @@ local function makeRow(parent)
             return
         end
         savePrice(t, function(v)
-            if v < S.Floor(it.code) then v = S.Floor(it.code); E.Print(S.FloorText(it.code)) end
+            if S.ByStack(it.code) then
+                local n = S.Bundle(it.code, it.id)
+                if S.Fit(it.code, n, v) ~= v then
+                    v = S.Fit(it.code, n, v)
+                    limited(it, n, v)
+                end
+                S.SetStacks(it.code, it.id, n)
+            end
             S.SetPrice(it.code, it.id, v)
         end)
+    end)
+    -- food and water: so many stacks for that price
+    r.per = T.Text(r, "cap", "faint")
+    r.per:SetPoint("RIGHT", r.price, "LEFT", -5, 0)
+    r.stacks = T.Field(r, 28, 26, "")
+    r.stacks:SetPoint("RIGHT", r.per, "LEFT", -5, 0)
+    r.stacks:SetJustifyH("CENTER")
+    r.stacks:SetTextInsets(2, 2, 0, 0)
+    r.stacks:SetMaxLetters(2)
+    r.stacks:OnDone(function(t)
+        local it = r.item
+        if not it or it.head or not it.known or t == r.stacks.was then return end
+        local n = tonumber(t:match("^%s*(%d+)%s*$") or "")
+        if not n or n < 1 or n > S.MAX_STACKS then
+            E.Print("Write how many stacks, from 1 to %d.", S.MAX_STACKS)
+        else
+            local _, was, own = S.Bundle(it.code, it.id)
+            S.SetStacks(it.code, it.id, n)
+            -- the price I wrote stays, unless the limit is now another one
+            if own then
+                local fit = S.Fit(it.code, n, was)
+                if fit ~= was then limited(it, n, fit) end
+                S.SetPrice(it.code, it.id, fit)
+            end
+        end
+        O.Changed()
     end)
     r.missing = T.Text(r, "cap", "faint", "RIGHT")
     r.missing:SetPoint("RIGHT", -14, 0)
@@ -143,7 +181,7 @@ local function makeRow(parent)
             T.TipLine(GameTooltip, S.byCode[it.code].help, "text", true)
             T.TipLine(GameTooltip, "Scrolls in your bags: " .. S.Stock(it.code), "gold")
         end
-        if S.ByStack(it.code) then T.TipLine(GameTooltip, "The price is for one stack. " .. S.FloorText(it.code), "gold", true) end
+        if S.ByStack(it.code) then T.TipLine(GameTooltip, "How many stacks, and what they cost together: " .. S.LimitText(it.code) .. ".", "gold", true) end
         if not it.known then
             T.TipLine(GameTooltip, it.code == "tp" and "Needs a portal spell. Yours come at level 40." or "You don't have this one yet.", "red")
         elseif it.id == 0 and not S.Single(it.code) then
@@ -157,16 +195,20 @@ end
 
 local function fillRow(r, it)
     if r.item and r.price:HasFocus() and (r.item.id ~= it.id or r.item.code ~= it.code) then r.price:ClearFocus() end
+    if r.item and r.stacks:HasFocus() and (r.item.id ~= it.id or r.item.code ~= it.code) then r.stacks:ClearFocus() end
     r.item = it
     local head, known = it.head ~= nil, it.known
     r.head:SetShown(head)
     r.name:SetShown(not head)
     r.switch:SetShown(not head and known)
     r.price:SetShown(not head and known)
+    local pile = not head and known and S.ByStack(it.code)
+    r.stacks:SetShown(pile); r.per:SetShown(pile)
     r.missing:SetShown(not head and not known)
     r.light:SetShown(not head)
     if head then r.head:SetText(it.head) return end
     r.name:SetText(it.label)
+    if not pile then r.name:SetWidth(196) end
     T.Color(r.name, not known and "faint" or S.Ticked(it.code, it.id) and "text" or "dim")
     if not known then return end
     r.switch.on:SetAlpha(1)
@@ -177,10 +219,22 @@ local function fillRow(r, it)
         -- its own price; without one the hint is what the whole service costs
         local o = E.char.offer[it.code]
         local own = o and o.items[it.id] and o.items[it.id].price
-        own = own and math.max(own, S.Floor(it.code))
-        r.price.hint:SetText(E.PriceText(math.max(o and o.price or 0, S.Floor(it.code))))
+        local usual = o and o.price
+        if pile then
+            local n, price, mine = S.Bundle(it.code, it.id)
+            own, usual = mine and price or nil, price
+            r.per:SetText(n == 1 and "stack for" or "stacks for")
+            -- the name ends before the first field, whatever the font
+            local wide = r:GetWidth()
+            T.Within(r.name, (wide > 0 and wide or 360) - 14 - 6 - 28 - 5 - r.per:GetStringWidth() - 5 - 76 - 10 - r.switch:GetWidth() - 14)
+        end
+        r.price.hint:SetText(E.PriceText(usual))
         r.price.was = own and E.PriceText(own) or ""
         r.price:SetText(r.price.was)
+    end
+    if pile and not r.stacks:HasFocus() then
+        r.stacks.was = tostring((S.Bundle(it.code, it.id)))
+        r.stacks:SetText(r.stacks.was)
     end
 end
 
@@ -284,7 +338,7 @@ function P.List()
         else things = S.Rows(s.code, tokens, all) end
         for _, it in ipairs(things) do
             it.code = s.code
-            local g = sec.code == "class" and ((s.code == "po" or s.code == "tp") and "Portals" or s.code == "fw" and "Food and water, price per stack" or "Services") or it.group
+            local g = sec.code == "class" and ((s.code == "po" or s.code == "tp") and "Portals" or s.code == "fw" and "Food and water, " .. S.LimitText("fw") or "Services") or it.group
             if g ~= group and g and g ~= "" then rows[#rows + 1] = { head = g } end
             group = g
             rows[#rows + 1] = it

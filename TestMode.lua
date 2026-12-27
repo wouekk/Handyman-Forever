@@ -69,7 +69,7 @@ local function market(code, recipe)
     offer("Demo Brisa", "MAGE", { map = 1453, x = 0.62, y = 0.71, label = "Trade District", point = true }, { en = { price = 14500, rank = 295, items = { [20034] = 24500, [20025] = 14500, [20023] = 9000 } }, po = { price = 5000, rank = 0, items = { [11416] = 5000, [11419] = 6000 } } }, 4, 3, 5)
     offer("Demo Corvin", "ROGUE", { map = 1455, x = 0.25, y = 0.72, label = "The Commons" }, { lo = { price = 1500, rank = 300, items = { [0] = 1500 } } }, 5, 5)
     offer("Demo Gwen", "MAGE", { map = 1453, x = 0.51, y = 0.75, label = "Valley of Heroes", point = true, fee = 2500 },
-        { fw = { price = 3500, rank = 0, items = { [10140] = 3500, [28612] = 3334 } } }, 5, 4)
+        { fw = { price = 3500, rank = 0, items = { [10140] = 3500, [28612] = 3334 }, packs = { [10140] = { 2, 7000 }, [28612] = { 3, 10000 } } } }, 5, 4)
     offer("Demo Dagna", "WARRIOR", { map = 1455, x = 0.5, y = 0.45, label = "The Great Forge" }, { bs = { price = 20000, rank = 300, items = { [0] = 20000 } } })
     local function job(name, class, c, id, text, price, ...)
         local j = person(name, class, 1453)

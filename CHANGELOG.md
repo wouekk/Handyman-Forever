@@ -1,5 +1,13 @@
 # Handyman changelog
 
+## 0.19.0 - 2026-12-27
+Food and water are sold as a number of stacks for a price. It works together with older versions.
+
+- My services has two fields for conjured food and water: how many stacks, and what they cost together, such as 3 stacks for 1g.
+- The market, the map and your posted offer show it the same way. Customers choose how many times they want it.
+- The lowest price stays 1g for 3 stacks. More is up to you. A price that is too low moves up to the limit.
+- A price you set in 0.18.0 stays, as the price for 1 stack.
+
 ## 0.18.0 - 2026-12-27
 Meeting points and a map. It works together with older versions. New files came in, so restart the game once after updating.
 

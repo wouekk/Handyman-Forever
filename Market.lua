@@ -18,7 +18,8 @@
 --  water go by the stack: A ends with the stacks and, for somebody who comes to me,
 --  with where I wait; Q ends with the stacks. The stacks also stand in front of the
 --  note, for older versions. Nothing under the lowest price of a stack is shown,
---  bid or asked (S.Floor).
+--  bid or asked (S.Low, S.High). Since 0.19.0 O ends with how it is sold, as
+--  id-stacks-price: 3 stacks for 1g. The price in the list stays the one of a stack.
 --  L: the owner only logs out and comes back with the same request, so bids stay.
 --  Older versions don't know it and keep the request until they miss its repeats.
 --
@@ -41,7 +42,7 @@ M.offers = {}          -- [key] = { key, addr, name, class, map, till, list = { 
 M.jobs = {}            -- [owner key] = { id, key, addr, name, class, map, code, recipe, price, text, at, till, bids = { [key] = bid } }
 M.chat = {}            -- [key/code]: sellers seen in public chat
 M.MAX_WANTS = 6        -- things in one request
-M.MAX_STACKS = 40
+M.MAX_STACKS = S.MAX_STACKS
 M.JOB_TIME = 1800      -- how long a posted job stands
 M.CHAT_TIME = 600
 local early = {}         -- [owner/bidder] = a bid heard before its job was: { from, fields, at }
@@ -109,17 +110,22 @@ local function offerTexts()
         local base, things = E.char.offer[s.code].price or 0, S.OnList(s.code)
         -- "anything else" comes last on the list, but must never be what doesn't fit
         if things[#things] and things[#things].id == 0 then table.insert(things, 1, table.remove(things)) end
-        local parts, n = { "" }, 0
+        local parts, packs, n = { "" }, { "" }, 0
         local function head(part)
             return N.Pack("O", every(), myClass(), myMap(), set, s.code, S.mine[s.code].rank or 0, base, part, "")
         end
         for _, it in ipairs(things) do
             local v = pack36(it.id) .. (it.price ~= base and "-" .. pack36(it.price) or "") .. "."
-            if #head(#parts) + #parts[#parts] + #v + 4 > N.MAX then
-                if #parts == MAX_PARTS then break end
-                parts[#parts + 1] = ""
+            local pack = ""
+            if S.ByStack(s.code) then
+                local many, price = S.Bundle(s.code, it.id)
+                pack = pack36(it.id) .. "-" .. pack36(many) .. "-" .. pack36(price) .. "."
             end
-            parts[#parts] = parts[#parts] .. v
+            if #head(#parts) + #parts[#parts] + #v + #packs[#parts] + #pack + 5 > N.MAX then
+                if #parts == MAX_PARTS then break end
+                parts[#parts + 1], packs[#packs + 1] = "", ""
+            end
+            parts[#parts], packs[#packs] = parts[#parts] .. v, packs[#packs] .. pack
             n = n + 1
         end
         if n < #things and not toldFull[s.code] then
@@ -127,8 +133,8 @@ local function offerTexts()
             E.Print("%s: only the first %d of %d things fit on the market.", s.name, n, #things)
         end
         for i, text in ipairs(parts) do
-            out[#out + 1] = { key = "O" .. s.code .. i, code = s.code, set = set, body = base .. "/" .. (S.mine[s.code].rank or 0) .. "/" .. text,
-                text = head(i) .. text .. "~2~" .. #parts }
+            out[#out + 1] = { key = "O" .. s.code .. i, code = s.code, set = set, body = base .. "/" .. (S.mine[s.code].rank or 0) .. "/" .. text .. packs[i],
+                text = head(i) .. text .. "~2~" .. #parts .. (packs[i] ~= "" and "~" .. packs[i] or "") }
         end
     end
     return out
@@ -325,11 +331,29 @@ N.On("O", function(from, f)
     if o.price ~= base or o.rank ~= rank then o.price, o.rank, o.things, new = base, rank, nil, true end
     -- a new round: the old things stay until the whole of it is here
     if part == 1 then o.round = o.round + 1 end
+    local packs = {}
+    if S.ByStack(code) then
+        o.packs = o.packs or {}
+        for id, many, p in (f[13] or ""):gmatch("(%w+)%-(%w+)%-(%w+)%.") do
+            id, many, p = int36(id, 9999999), int36(many, S.MAX_STACKS), int36(p, E.MAX_PRICE)
+            if id and many and many > 0 and p then packs[id] = { many, p } end
+        end
+    end
     local n = 0
     for id, p in f[10]:gmatch("(%w+)%-?(%w*)%.") do
         id = int36(id, 9999999)
         p = p == "" and base or int36(p, E.MAX_PRICE)
-        if id and p and n < 100 and p >= S.Floor(code) then
+        local pack
+        if id and p and o.packs then
+            pack = packs[id] or { 1, p }
+            if S.Fit(code, pack[1], pack[2]) ~= pack[2] then p = nil          -- outside the limit
+            else
+                p = S.Cost(pack[1], pack[2], 1)
+                local was = o.packs[id]
+                if not was or was[1] ~= pack[1] or was[2] ~= pack[2] then o.packs[id], new = pack, true end
+            end
+        end
+        if id and p and n < 100 then
             if o.items[id] ~= p then
                 -- a new thing changes the list, a new price only that thing
                 if not o.items[id] and o.things then o.things = nil end
@@ -374,8 +398,11 @@ end
 local function myself()
     local me = { key = E.MyKey(), name = E.UnitFullName("player"), class = myClass(), map = myMap(), me = true, list = {} }
     for _, s in ipairs(S.Offered()) do
-        local o = { price = E.char.offer[s.code].price or 0, rank = S.mine[s.code].rank or 0, items = {} }
-        for _, it in ipairs(S.OnList(s.code)) do o.items[it.id] = it.price end
+        local o = { price = E.char.offer[s.code].price or 0, rank = S.mine[s.code].rank or 0, items = {}, packs = S.ByStack(s.code) and {} or nil }
+        for _, it in ipairs(S.OnList(s.code)) do
+            o.items[it.id] = it.price
+            if o.packs then o.packs[it.id] = { S.Bundle(s.code, it.id) } end
+        end
         me.list[s.code] = o
     end
     return me
@@ -462,6 +489,8 @@ function M.Things(d, code, prices)
     end
     for _, t in ipairs(out) do
         local p, others = o.items[t.recipe], prices[code .. t.recipe]
+        local pack = o.packs and o.packs[t.recipe]
+        t.n, t.sum = pack and pack[1], pack and pack[2]              -- so many stacks for so much
         t.price, t.best = p, p > 0 and (not others or p <= others)
         t.rival = d.me and p > 0 and others and others <= p and others or nil
     end
@@ -517,7 +546,7 @@ function M.ByPlayer(code, tokens, near, only)
                     for _, t in ipairs(things) do
                         local p = t.price
                         if hits[1] and p ~= first then g.mixed = true elseif not hits[1] then first = p end
-                        if p > 0 and (g.price == 0 or p < g.price) then g.price = p end
+                        if p > 0 and (g.price == 0 or p < g.price) then g.price, g.low = p, t end
                         if t.rival then g.under = g.under + 1 end
                         hits[#hits + 1] = t
                     end
@@ -597,12 +626,28 @@ function M.Under(price, floor)
     return math.max(1, floor or 0, math.min(p, price - 1))
 end
 
+-- The cheapest other price, for as many stacks as I sell. A stack's price is rounded
+-- up, so what comes that close to the limit is the limit.
+function M.Rival(row)
+    if not row.n then return row.rival end
+    local low, sum = S.Low(row.code, row.n), row.rival * row.n
+    return sum - row.n < low and low or sum
+end
+
+-- What "Go lower" makes of my price, or nil when there is nothing between
+function M.Lower(row)
+    if not row.rival then return nil end
+    if not row.n then return M.Under(row.rival) end
+    return M.Under(math.min(row.sum, M.Rival(row)), S.Low(row.code, row.n))
+end
+
 -- My listed price goes under the cheapest other one, from my click
 function M.GoLower(row)
-    local p = row.rival and M.Under(row.rival, S.Floor(row.code))
+    local p = M.Lower(row)
     if not p then return end
     S.SetPrice(row.code, row.recipe, p)
-    E.Print("%s is now %s.", S.Label(row.code, row.recipe), E.Money(p))
+    if row.n then S.SetStacks(row.code, row.recipe, row.n) end
+    E.Print("%s is now %s.", S.Label(row.code, row.recipe), row.n and S.Stacks(row.n) .. " for " .. E.Money(p) or E.Money(p))
     E.Offer.Changed()
 end
 
@@ -670,7 +715,8 @@ end
 -- What a thing costs me: price a stack times the stacks, and the way to me
 function M.Total(row, stacks, come)
     local p = E.Places.Of(row.who)
-    return math.min(E.MAX_PRICE, row.price * (stacks or 1) + (come and p and p.fee or 0))
+    local sum = stacks and row.n and S.Cost(row.n, row.sum, stacks) or row.price * (stacks or 1)
+    return math.min(E.MAX_PRICE, sum + (come and p and p.fee or 0))
 end
 
 -- row: a thing from M.Things, or somebody seen in chat. stacks: of food or water.
@@ -863,10 +909,7 @@ function M.Post(code, wants, text, price, mats, stacks)
     local recipe, recipes = #wants == 1 and wants[1] or 0, #wants > 1 and wants or nil
     text = E.Clean(text, 120)
     stacks = S.ByStack(code) and stacks or nil
-    if price > 0 and price < M.Floor({ code = code, recipe = recipe, recipes = recipes, stacks = stacks }) then
-        E.Print(S.FloorText(code))
-        return false
-    end
+    if price > 0 and M.OutOfLimit({ code = code, recipe = recipe, recipes = recipes, stacks = stacks }, price) then return false end
     E.char.job = { stacks = stacks, id = time() % 1000000, code = code, recipe = recipe, recipes = recipes, mats = mats and S.TakesMats(code) or nil, text = text, price = price, at = time(), till = time() + M.JOB_TIME,
         bids = {}, demo = E.Test.on }
     local t = jobText()
@@ -975,7 +1018,19 @@ end
 
 -- The least all of it can cost
 function M.Floor(job)
-    return S.Floor(job.code) * math.max(1, #M.Wants(job)) * (job.stacks or 1)
+    return S.Low(job.code, job.stacks or 1) * math.max(1, #M.Wants(job))
+end
+-- And the most, or nil
+function M.Cap(job)
+    local high = S.High(job.code, job.stacks or 1)
+    return high and high * math.max(1, #M.Wants(job))
+end
+-- Tells the player when a price is not allowed
+function M.OutOfLimit(job, price)
+    local low, high = M.Floor(job), M.Cap(job)
+    if price >= low and price <= (high or price) then return false end
+    E.Print("%s costs %s. For this it is %s.", S.byCode[job.code].name, S.LimitText(job.code), (high and "at most " or "at least ") .. E.Money(high or low))
+    return true
 end
 -- What is left to say next to the title, which is the words where nothing is named
 function M.Note(job)
@@ -1005,9 +1060,14 @@ end
 -- My own prices for all of it; what I do for a tip adds nothing
 function M.MyPrice(job)
     local wants, sum = M.Wants(job), 0
-    if #wants == 0 then return math.min(S.Price(job.code, 0) * (job.stacks or 1), E.MAX_PRICE) end
-    for _, id in ipairs(wants) do sum = sum + S.Price(job.code, id) end
-    return math.min(sum * (job.stacks or 1), E.MAX_PRICE)
+    local function one(id)
+        if not S.ByStack(job.code) then return S.Price(job.code, id) end
+        local n, price = S.Bundle(job.code, id)
+        return S.Cost(n, price, job.stacks or 1)
+    end
+    if #wants == 0 then return one(0) end
+    for _, id in ipairs(wants) do sum = sum + one(id) end
+    return math.min(sum, E.MAX_PRICE)
 end
 
 -- What a player on the offers board asks for all of it, or nil
@@ -1016,10 +1076,11 @@ local function listPrice(d, job)
     if not o or #wants == 0 or (job.recipes and not d.several) then return nil end
     for _, id in ipairs(wants) do
         if not o.items[id] then return nil end
-        sum = sum + o.items[id]
+        local pack = o.packs and o.packs[id]
+        sum = sum + (pack and S.Cost(pack[1], pack[2], job.stacks or 1) or o.items[id] * (job.stacks or 1))
     end
     if job.stacks and not E.Places.Knows(d) then return nil end
-    return math.min(sum * (job.stacks or 1), E.MAX_PRICE)
+    return math.min(sum, E.MAX_PRICE)
 end
 
 -- The bids on a job, lowest first; the earlier one wins a tie
@@ -1068,7 +1129,7 @@ function M.HearBid(from, f, late)
         changed()
         return
     end
-    if price < M.Floor(j) then return end
+    if price < M.Floor(j) or price > (M.Cap(j) or price) then return end
     if not old and count(j.bids) >= MAX_BIDS then return end
     if old and old.price == price then return end
     local before = M.Lowest(j)
@@ -1114,7 +1175,7 @@ function M.Accept(bid)
     if not j or j.picked then return end
     -- answers have no request in them, so an older order with them for this service ends here
     if bid.listed then
-        M.Ask({ who = bid.who, code = j.code, recipe = j.recipe, recipes = j.recipes, price = math.floor(bid.price / (j.stacks or 1)) }, M.Words(j), j.stacks)
+        M.Ask({ who = bid.who, code = j.code, recipe = j.recipe, recipes = j.recipes, price = bid.price, n = j.stacks, sum = j.stacks and bid.price }, M.Words(j), j.stacks)
     else
         if not bid.demo then N.Send(N.Pack("W", j.id, bid.price), bid.addr) end
         local o = addOrder(bid, j.code, bid.price, M.Title(j) .. (j.stacks and ", " .. S.Stacks(j.stacks) or ""))

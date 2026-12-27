@@ -241,24 +241,57 @@ function S.Switch(code, id, on) item(code, id).on = on end
 -- nil: no price of its own any more, the one of the whole service counts again
 function S.SetPrice(code, id, copper) item(code, id).price = copper end
 
--- The least a stack of conjured food or water costs, so that nobody spoils the
--- market: three stacks for 1 gold. Prices of this service are
--- for one stack. 0 where there is no such limit.
-local FLOOR = { fw = 3334 }
-function S.Floor(code) return FLOOR[code] or 0 end
+-- Conjured food and water are sold as a number of stacks for a price, "3 stacks for
+-- 1g". The limit keeps the market reasonable: least = true means that so many stacks
+-- cost at least that much, false that they cost at most that much.
+local LIMIT = { fw = { stacks = 3, price = 10000, least = true } }
+S.MAX_STACKS = 40
 function S.ByStack(code) return code == "fw" end
 function S.Stacks(n) return n == 1 and "1 stack" or n .. " stacks" end
--- What the player reads when a price is too low
-function S.FloorText(code)
-    return ("%s costs at least %s a stack, which is 3 stacks for 1g."):format(S.byCode[code].name, E.Money(S.Floor(code)))
+
+-- The lowest and the highest price of so many stacks. No limit: 0 and nil.
+function S.Low(code, n)
+    local l = LIMIT[code]
+    return l and l.least and math.ceil(l.price * n / l.stacks) or 0
+end
+function S.High(code, n)
+    local l = LIMIT[code]
+    return l and not l.least and math.floor(l.price * n / l.stacks) or nil
+end
+function S.Fit(code, n, price)
+    return math.min(math.max(price, S.Low(code, n)), S.High(code, n) or E.MAX_PRICE)
+end
+-- What the player reads about it: "at least 1g for 3 stacks"
+function S.LimitText(code)
+    local l = LIMIT[code]
+    return l and (l.least and "at least " or "at most ") .. E.Money(l.price) .. " for " .. S.Stacks(l.stacks) or nil
 end
 
--- Its own price, else the one for the whole service. 0 is a tip.
+-- What so many stacks cost where n stacks cost price
+function S.Cost(n, price, stacks) return math.min(E.MAX_PRICE, math.ceil(price * stacks / n)) end
+
+-- How I sell it: so many stacks, for so much. Without a price of its own it is the
+-- price of the limit. A price from before there were stacks is for one.
+function S.Bundle(code, id)
+    local o, l = E.char.offer[code], LIMIT[code]
+    local it = o and o.items[id or 0]
+    local own = it and it.price or o and (o.price or 0) > 0 and o.price or nil
+    local n = it and it.stacks or own and 1 or l.stacks
+    return n, own and S.Fit(code, n, own) or math.ceil(l.price * n / l.stacks), it and it.price ~= nil
+end
+function S.SetStacks(code, id, n) item(code, id).stacks = n end
+
+-- Its own price, else the one for the whole service. 0 is a tip. By the stack it is
+-- the price of one, to compare with others.
 function S.Price(code, id)
+    if S.ByStack(code) then
+        local n, price = S.Bundle(code, id)
+        return S.Cost(n, price, 1)
+    end
     local o = E.char.offer[code]
-    if not o then return S.Floor(code) end
+    if not o then return 0 end
     local it = o.items[id or 0]
-    return math.max(it and it.price or o.price or 0, S.Floor(code))
+    return it and it.price or o.price or 0
 end
 
 -- What to call a thing: an enchant by what it gives, a craft by the item it makes
