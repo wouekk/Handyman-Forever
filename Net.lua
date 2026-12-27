@@ -43,7 +43,7 @@ end
 -------------------------------------------------------------------------------
 -- 1: an answer somebody waits for. 2: news for everybody. 3: offers, stars and
 -- all that newcomers are told, which comes again anyway.
-local ANSWER, BULK = { W = 1, A = 1, Y = 1, N = 1, F = 1, K = 1 }, { O = 3, R = 3 }
+local ANSWER, BULK = { W = 1, A = 1, Y = 1, N = 1, F = 1, K = 1 }, { O = 3, R = 3, P = 3 }
 local function rank(text, to)
     local kind = text:match("^[^~]*")
     if to then return ANSWER[kind] or kind == "Z" and 2 or 3 end
@@ -120,7 +120,7 @@ function N.Send(text, to, key)
     if not to and not wanted then return end
     local m = { text = text, to = to, key = key, rank = rank(text, to), at = GetTime() }
     -- news for everybody overtakes what newcomers are told: the old word must not come after it
-    if text == "C" then N.Drop("O"); N.Drop("O", "*")
+    if text == "C" then for _, k in ipairs({ "O", "P" }) do N.Drop(k); N.Drop(k, "*") end
     elseif key and not to and m.rank == 2 then
         for i = #queue, 1, -1 do if queue[i].key == key and queue[i].to then table.remove(queue, i) end end
     end
@@ -203,7 +203,7 @@ E.RegisterEvent("CHAT_MSG_ADDON", function(prefix, text, how, sender)
     local f = N.Split(text, "~")
     local fn = handlers[f[1]]
     if fn then E.db.users[key] = time() end        -- their Handyman talked to mine
-    if fn then fn({ key = key, addr = sender, name = E.Clean(E.FullName(sender), 40) }, f, how == "WHISPER") end
+    if fn then fn({ key = key, addr = sender, name = E.Clean(E.FullName(sender), E.NAME) }, f, how == "WHISPER") end
 end)
 
 -- "No player named X is currently playing". After one of our hidden whispers the

@@ -1,5 +1,27 @@
 # Handyman changelog
 
+## 0.18.0 - 2026-12-27
+Meeting points and a map. It works together with older versions. New files came in, so restart the game once after updating.
+
+On the map
+- Players who offer something show as pins on the world map and the minimap, with an icon for their service. It works on the game's own map and in OpenMap.
+- A card under the mouse says who it is, what they offer, the price and where they meet. A click opens their offers.
+- Somebody you have an order with lights up.
+- You are only on the map while you are open for work and on the live market. Settings has a switch for it, and others to hide the pins.
+
+Where you meet
+- On Post offer you choose where customers find you: where you are, the spot you stand on, or your map pin.
+- "I come to you" lets customers ask you to come to them, for a price you set. They have to wait in an inn or a city.
+- A pin button marks the meeting place on your map.
+
+Market
+- A button shows only players in your zone or city. The icons say how many offer that service near you.
+- Food and water are sold by the stack, and you choose how many stacks you want.
+- Conjured food and water cost at least 33s 34c a stack, which is 3 stacks for 1g. Lower offers and bids are not possible.
+
+Names
+- Names in Chinese, Korean and Cyrillic letters show properly.
+
 ## 0.17.0 - 2026-12-27
 Improvements picked from the list. It works together with older versions.
 

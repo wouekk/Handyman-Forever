@@ -183,7 +183,7 @@ N.On("R", function(from, f)
         local side, key, stars, at = v:match("^([sb]):([^=]+)=([0-5])=(%d+)$")
         at = tonumber(at)
         if key and #key <= 60 and at and at < now() + R.AHEAD and at > now() - R.KEEP then
-            learn(from.key, E.Clean(key, 60), side, tonumber(stars), at)
+            learn(from.key, E.Clean(key, E.NAME), side, tonumber(stars), at)
         end
     end
 end)

@@ -2,23 +2,26 @@
 --  Handyman / MarketPage.lua
 --  The Market page of the main window: who offers what, one row per player
 --  that unfolds, the requests, one request with its bids, and the form that makes one.
---  In the code a request is a "job".
+--  In the code a request is a "job". Asking a provider has a form of its own when
+--  there is something to choose: how many stacks, and who goes to whom.
 -------------------------------------------------------------------------------
 local _, ns = ...
 local E = ns.E
-local T, S, N, M = E.Theme, E.Services, E.Net, E.Market
+local T, S, N, M, L = E.Theme, E.Services, E.Net, E.Market, E.Places
 
 local P = {}
 E.MarketPage = P
 
-local view, board, filter = "list", "offers", ""      -- view: list, job, post
+local view, board, filter = "list", "offers", ""      -- view: list, job, post, ask
+local here, only                                       -- offers: just those in my zone; just these players { [key] = true }
+local ask = {}                                         -- what the ask form is about: { row, stacks, come }
 local openKey                                          -- whose job is open
 local unfolded = {}                                    -- [player key] = true: all they offer is listed
 local fit                                              -- the next refresh gives back room no row needs
 local ui = {}
 
 -- Nobody is on the market without choosing it
-local SHARED = "Join to see what other Handyman users offer and need. They see your name, class, zone, offers, requests, bids and stars. Leave any time in Settings."
+local SHARED = "Join to see what other Handyman users offer and need. They see your name, class, zone, offers, requests, bids and stars, and where you are while you are open for work. Leave any time in Settings."
 local function off() return not E.P.market and not E.Test.on end
 
 local function goLive()
@@ -29,6 +32,17 @@ end
 local function show(v)
     view = v
     E.UI.Refresh()
+end
+
+-- Just these players, from a click on the map
+function P.Only(keys)
+    E.UI.Open("market")
+    only, here, board, filter = keys, nil, "offers", ""
+    ui.search:ClearFocus(); ui.search:SetText("")
+    ui.list.offset = 0
+    local one = next(keys)
+    if one and not next(keys, one) then unfolded[one] = true end
+    show("list")
 end
 
 function P.OpenJob(job)
@@ -65,6 +79,19 @@ local function starsLine(key, side)
     return avg and ("%.1f stars from %d player%s"):format(avg, n, n == 1 and "" or "s") or "No stars yet"
 end
 local function price(p) return E.PriceText(p) end
+-- "33s 34c a stack" where the price is for one stack
+local function each(p, code) return price(p) .. (S.ByStack(code) and p > 0 and " a stack" or "") end
+
+-- Ask at once, or first choose how many and who goes to whom
+local function startAsk(o)
+    local p = L.Of(o.who)
+    local stacks = S.ByStack(o.code) and L.Knows(o.who)
+    local come = p and p.fee and o.code ~= "tp"          -- the portal with pickup comes to them anyway
+    if o.chat or not stacks and not come then M.Ask(o) return end
+    ask = { row = o, stacks = stacks and 1 or nil, come = false, travels = come and true or false }
+    ui.askNote:SetText("")
+    show("ask")
+end
 local function tokens() return S.SearchTokens(ui.search:GetText()) end
 
 -- A row of service icons. pick(code) on a click; all = with an "All" button first
@@ -89,7 +116,13 @@ local function strip(parent, all, getter, pick)
         b.icon:SetPoint("CENTER")
         b.icon:SetTexture(s.icon)
         T.On(b, "OnClick", function() pick(s.code) end)
-        T.Tip(b, function(_, t) T.TipLine(t, s.name) end)
+        T.Tip(b, function(_, t)
+            T.TipLine(t, s.name)
+            if off() then return end
+            local zone = L.MyZone()
+            local n = M.Count(zone)[s.code]
+            T.TipLine(t, n and n[1] .. (n[1] == 1 and " player offers it" or " players offer it") .. (L.ZoneName(zone) and ", " .. n[2] .. " in " .. L.ZoneName(zone) or "") or "Nobody offers it right now", "dim")
+        end)
         f.cells[s.code] = b
     end
     function f:Refresh()
@@ -101,6 +134,14 @@ local function strip(parent, all, getter, pick)
         if self.all then self.all:SetKind(now == "" and "plain" or "quiet") end
     end
     return f
+end
+
+-- Where a provider is or meets, and what coming to you costs
+local function placeLines(t, d)
+    local p = L.Of(d)
+    local name = p and L.Name(p) or M.Zone(d.map)
+    if name then T.TipLine(t, (p and p.point and "Meets at " or "Now in ") .. name, "dim", true) end
+    if p and p.fee then T.TipLine(t, p.fee > 0 and "Comes to you for " .. E.Money(p.fee) or "Comes to you for free", "dim") end
 end
 
 -------------------------------------------------------------------------------
@@ -126,13 +167,14 @@ local function makeRow(parent)
     r.no:SetPoint("RIGHT", -6, 0)
     r.yes = T.Button(r, "", 82, 28, function() if r.f1 then r.f1() end end)
     r.yes:SetPoint("RIGHT", -12, 0)
+    r.pin = T.IconButton(r, "pin", 24, function() L.Guide(r.item.order.place) end, "Mark the meeting place on your map.")
     r.price = T.Text(r, "strong", "gold", "RIGHT")
     r.cap = T.Text(r, "cap", "faint", "RIGHT")
     r.small = T.Icon(r, 20)                               -- one thing of an unfolded player
     r.small:SetPoint("LEFT", 62, 0)
     r.fold = T.Glyph(r, "down", 16, "dim")
     r.fold:SetPoint("RIGHT", -45, 0)
-    T.Hover(r, r.yes, r.no)
+    T.Hover(r, r.yes, r.no, r.pin)
     T.On(r, "OnClick", function(self, which)
         local it = self.item
         if which == "RightButton" then
@@ -151,7 +193,7 @@ local function makeRow(parent)
         if it.child then
             local o = it.offer
             if o.recipe > 0 then E.Call(t.SetSpellByID, t, o.recipe) else T.TipLine(t, S.byCode[o.code].name) end
-            if o.rival then T.TipLine(t, "Go lower sets your price to " .. E.Money(M.Under(o.rival) or 1) .. ".", "gold", true) end
+            if o.rival then T.TipLine(t, "Go lower sets your price to " .. E.Money(M.Under(o.rival, S.Floor(o.code)) or 1) .. ".", "gold", true) end
             return
         end
         if it.group and not it.offer then
@@ -162,17 +204,18 @@ local function makeRow(parent)
                 local rank = now and now.rank or 0
                 T.TipLine(t, S.byCode[p.code].name .. (rank > 0 and " " .. rank or ""))
             end
-            if M.Zone(g.who.map) then T.TipLine(t, M.Zone(g.who.map), "dim") end
+            placeLines(t, g.who)
             T.TipLine(t, starsLine(g.who.key, "s"), "dim")
         elseif it.offer then
             local o = it.offer
             t:AddLine(o.who.name)
-            T.TipLine(t, join(S.byCode[o.code].name .. (o.rank > 0 and " " .. o.rank or ""), M.Zone(o.who.map)))
+            T.TipLine(t, S.byCode[o.code].name .. (o.rank > 0 and " " .. o.rank or ""))
+            if not o.chat then placeLines(t, o.who) end
             if o.chat then T.TipLine(t, o.text, "text", true) end
             if o.recipe and o.recipe > 0 then T.TipLine(t, S.Label(o.code, o.recipe), "gold") end
             T.TipLine(t, starsLine(o.who.key, "s"), "dim")
             if o.chat then T.TipLine(t, "Seen in public chat. No Handyman there, so you whisper them yourself.", "dim", true) end
-            if o.rival then T.TipLine(t, "Go lower sets your price to " .. E.Money(M.Under(o.rival) or 1) .. ".", "gold", true) end
+            if o.rival then T.TipLine(t, "Go lower sets your price to " .. E.Money(M.Under(o.rival, S.Floor(o.code)) or 1) .. ".", "gold", true) end
         elseif it.job then
             t:AddLine(it.job.name)
             for _, id in ipairs(M.Wants(it.job)) do T.TipLine(t, S.Label(it.job.code, id), "gold") end
@@ -180,6 +223,7 @@ local function makeRow(parent)
             T.TipLine(t, "As a customer: " .. starsLine(it.job.key, "b"), "dim")
         else
             t:AddLine(it.order.name)
+            if it.order.place then T.TipLine(t, "Meet at " .. (L.Name(it.order.place) or "their place"), "dim", true) end
             T.TipLine(t, "Done moves it to History, where you can give stars.", "text", true)
         end
         if it.folds then T.TipLine(t, unfolded[it.group.who.key] and "Click to fold." or ("Click to see all %d."):format(it.group.all), "gold") end
@@ -229,10 +273,10 @@ local function rowHeight(it) return it.child and LOW or TALL end
 -- One thing with its price: Ask, or Go lower on my own
 local function thingButton(r, o)
     if o.me then
-        button(r, o.rival and M.Under(o.rival) and "Go lower" or nil, function() M.GoLower(o) end)
+        button(r, o.rival and M.Under(o.rival, S.Floor(o.code)) and "Go lower" or nil, function() M.GoLower(o) end)
     else
         local asked = M.Order(o.who.key, o.code)
-        button(r, asked and "Asked" or "Ask", not asked and function() M.Ask(o) end or nil)
+        button(r, asked and "Asked" or "Ask", not asked and function() startAsk(o) end or nil)
     end
 end
 
@@ -250,6 +294,13 @@ local function putPlayer(rows, g, search)
     end
 end
 
+-- The short word on where: the meeting point, that they travel, or the zone
+local function placed(d)
+    local p = L.Of(d)
+    if p and p.point then return p.label ~= "" and "at " .. p.label or L.ZoneName(p.map) end
+    return M.Zone(d.map)
+end
+
 local function fillGroup(r, g)
     local names, code, n = {}, #g.parts == 1 and g.parts[1].code, #g.hits
     r.icon:SetTexture(S.byCode[code or g.parts[1].code].icon)
@@ -262,7 +313,7 @@ local function fillGroup(r, g)
     end
     r.sub:SetText(table.concat(names, ", ") .. (code and n > 3 and "  " .. T.Code("faint") .. "+" .. n - 3 .. " more|r" or ""))
     r.price:SetText((g.mixed and "from " or "") .. price(g.price))
-    r.cap:SetText(g.under > 0 and g.under .. " undercut" or M.Zone(g.who.map) or "")
+    r.cap:SetText(g.under > 0 and g.under .. " undercut" or placed(g.who) or "")
     button(r)
 end
 
@@ -284,6 +335,7 @@ local function fillRow(r, it)
         end
     end
     r.no:SetShown(it.order ~= nil)
+    r.pin:SetShown(it.order ~= nil and not it.order.come and it.order.place ~= nil and it.order.place.x ~= nil)
     r.fold:SetShown(it.folds and not it.offer or false)
     if it.child then
         local o = it.offer
@@ -291,7 +343,7 @@ local function fillRow(r, it)
         r.small:SetTexture(S.byCode[o.code].icon)
         r.name:SetText(S.Label(o.code, o.recipe))
         r.score:Set(nil)
-        r.price:SetText(price(o.price))
+        r.price:SetText(each(o.price, o.code))
         r.cap:SetText(o.rival == o.price and "tied for lowest" or o.best and "lowest" or o.rival and "lowest is " .. E.Money(o.rival) or "")
         thingButton(r, o)
         makeRoom(r, 106, true)
@@ -305,7 +357,9 @@ local function fillRow(r, it)
         r.name:SetText(named(o))
         r.score:Set(nil)
         local taken = o.state == "taken"
-        r.sub:SetText(taken and "Does " .. (o.what or S.byCode[o.code].name) .. " for you. Pay in the trade window." or "Asked, waiting for an answer")
+        r.sub:SetText(not taken and "Asked, waiting for an answer" or o.come and "Comes to you. Stay in the inn or city."
+            or o.place and L.Name(o.place) and "Meet at " .. L.Name(o.place) .. "."
+            or "Does " .. (o.what or S.byCode[o.code].name) .. " for you. Pay in the trade window.")
         r.price:SetText(price(o.price)); r.cap:SetText("")
         button(r, taken and "Done" or nil, taken and function() M.Finish(o) end or nil)
         r.f2 = function() M.DropOrder(o) end
@@ -326,9 +380,9 @@ local function fillRow(r, it)
             r.price:SetText(""); r.cap:SetText("")
             button(r, o.who.asked and "Whispered" or "Whisper", not o.who.asked and function() M.Ask(o) end or nil)
         else
-            r.sub:SetText(join(o.recipe > 0 and S.Label(o.code, o.recipe) or S.byCode[o.code].name .. (o.rank > 0 and " " .. o.rank or ""), M.Zone(o.who.map))
+            r.sub:SetText(join(o.recipe > 0 and S.Label(o.code, o.recipe) or S.byCode[o.code].name .. (o.rank > 0 and " " .. o.rank or ""), placed(o.who))
                 .. (it.folds and "  " .. T.Code("faint") .. "+" .. g.all - 1 .. " more|r" or ""))
-            r.price:SetText(price(o.price))
+            r.price:SetText(each(o.price, o.code))
             r.cap:SetText(o.rival == o.price and "tied for lowest" or o.best and "lowest" or "")
             thingButton(r, o)
         end
@@ -347,6 +401,10 @@ local function fillRow(r, it)
     end
     -- an order has two buttons, or only the small one
     local right = not it.order and 106 or r.yes:IsShown() and 128 or 42
+    if r.pin:IsShown() then
+        r.pin:SetPoint("RIGHT", -right + 8, 0)
+        right = right + 24
+    end
     r.price:SetPoint("TOPRIGHT", -right, -10)
     makeRoom(r, right, false, it.order)
 end
@@ -375,6 +433,22 @@ local function buildList(page)
     ui.boards:SetPoint("TOPLEFT", 0, -46)
     ui.search = T.Search(f, 330, 28, "Search a recipe", function() ui.list.offset = 0; E.UI.Refresh() end)
     ui.search:SetPoint("LEFT", ui.boards, "RIGHT", 10, 0)
+    -- only who is where I am; while the map has picked players, the way back to all
+    ui.here = T.Button(f, "", 150, 28, function()
+        if only then only = nil else here = not here or nil end
+        ui.list.offset = 0
+        E.UI.Refresh()
+    end, "plain", "pin")
+    ui.here:SetPoint("TOPRIGHT", 0, -46)
+    ui.here.on = T.Fill(ui.here, "ARTWORK", "accent", 1, 3)
+    ui.here.on:SetHeight(2)
+    ui.here.on:SetPoint("BOTTOMLEFT", 8, 1); ui.here.on:SetPoint("BOTTOMRIGHT", -8, 1)
+    T.OnAccent(function(r, g, b) ui.here.on:SetVertexColor(r, g, b, 1) end)
+    T.Tip(ui.here, function(_, t)
+        T.TipLine(t, only and "The map picked these players. Click to see everybody again."
+            or here and "Showing players in " .. (L.ZoneName(L.MyZone()) or "your zone") .. ". Click to see everybody."
+            or "Show only players who are in " .. (L.ZoneName(L.MyZone()) or "your zone") .. " or meet there.", "text", true)
+    end)
     ui.join = T.Button(f, "Join", 84, 28, function() goLive(); E.UI.Refresh() end, "gold")
     ui.join:SetPoint("TOPRIGHT", 0, -46)
     T.Tip(ui.join, function(_, t) T.TipLine(t, SHARED, "text", true) end)
@@ -455,6 +529,7 @@ local function sendBid()
     local j, v = openJob(), E.ParseMoney(ui.bid:GetText())
     if not j or not M.CanDo(j) then return end
     if not v or v == 0 then E.Print("Write your price like 1g 50s or 50s.") return end
+    if v < M.Floor(j) then E.Print(S.FloorText(j.code) .. " All of this is at least " .. E.Money(M.Floor(j)) .. ".") return end
     ui.bid:ClearFocus()
     ui.bidFor = nil
     M.Bid(j, v)
@@ -579,6 +654,11 @@ local function buildPost(page)
     ui.text = T.Field(f, 528, 32, "Anything else they should know")
     ui.text:SetPoint("BOTTOMLEFT", 0, 62)
     ui.text:SetMaxLetters(80)
+    ui.stackPick = T.Choice(f, { { 1, "1" }, { 2, "2" }, { 3, "3" }, { 5, "5" }, { 10, "10" }, { 20, "20" } }, 36, function() return ui.stacks end, function(v) ui.stacks = v end)
+    ui.stackPick:SetPoint("BOTTOMRIGHT", 0, 64)
+    ui.stackText = T.Text(f, "strong", "text", "RIGHT")
+    ui.stackText:SetPoint("RIGHT", ui.stackPick, "LEFT", -10, 0)
+    ui.stackText:SetText("Stacks")
     ui.mats = T.Switch(f, function() return E.P.haveMats end, function(v) E.P.haveMats = v end)
     ui.mats:SetPoint("BOTTOMRIGHT", -2, 68)
     T.Tip(ui.mats, function(_, t) T.TipLine(t, "On: you bring the materials. Everybody who sees your request reads it.", "text", true) end)
@@ -595,7 +675,7 @@ local function buildPost(page)
         if off() then goLive() end
         local words = #ui.picked == 0 and not S.Single(ui.code) and ui.need:GetText() or ""
         local note = ui.text:GetText()
-        if M.Post(ui.code, ui.picked, words .. (words ~= "" and note ~= "" and ", " or "") .. note, v, E.P.haveMats) == false then return end
+        if M.Post(ui.code, ui.picked, words .. (words ~= "" and note ~= "" and ", " or "") .. note, v, E.P.haveMats, ui.stacks) == false then return end
         for _, x in ipairs({ ui.need, ui.text, ui.most }) do x:ClearFocus(); x:SetText("") end
         ui.picked = {}
         P.OpenJob(M.MyJob())
@@ -614,9 +694,114 @@ local function buildPost(page)
     return f
 end
 
+-- One provider, one thing: how many, where, and what it costs in total
+local function buildAsk(page)
+    local f = CreateFrame("Frame", nil, page)
+    f:SetAllPoints()
+    ui.askHead = backButton(f, "")
+    ui.askHead:SetWidth(440)
+    local c = T.Card(f)
+    c:SetPoint("TOPLEFT", 0, -40); c:SetPoint("TOPRIGHT", 0, -40)
+    c:SetHeight(76)
+    ui.askIcon = T.Icon(c, 44)
+    ui.askIcon:SetPoint("LEFT", 16, 0)
+    ui.askWhat = T.Text(c, "strong")
+    ui.askWhat:SetPoint("TOPLEFT", 76, -19)
+    ui.askWhere = T.Text(c, "sub", "dim")
+    ui.askWhere:SetPoint("TOPLEFT", 76, -41)
+    ui.askWhere:SetWidth(330)
+    ui.askEach = T.Text(c, "strong", "gold", "RIGHT")
+    ui.askEach:SetPoint("RIGHT", -16, 0)
+    ui.askStacksText = T.Text(f, "head")
+    ui.askStacksText:SetText("How many stacks?")
+    ui.askStacks = T.Choice(f, { { 1, "1" }, { 2, "2" }, { 3, "3" }, { 5, "5" }, { 10, "10" }, { 20, "20" } }, 56, function() return ask.stacks end, function(v)
+        ask.stacks = v
+        P.Refresh()
+    end)
+    ui.askWayText = T.Text(f, "head")
+    ui.askWayText:SetText("Where do you meet?")
+    ui.askWay = T.Choice(f, { { false, "You go to them" }, { true, "They come to you" } }, 150, function() return ask.come end, function(v)
+        ask.come = v
+        P.Refresh()
+    end)
+    ui.askHint = T.Wrap(T.Text(f, "sub", "dim"), 524, 2)
+    ui.askNote = T.Field(f, 528, 32, "Anything they should know")
+    ui.askNote:SetMaxLetters(80)
+    ui.askSum = T.Text(f, "title", "gold")
+    ui.askSum:SetPoint("BOTTOMLEFT", 2, 18)
+    ui.askSumText = T.Text(f, "sub", "faint")
+    ui.askSumText:SetPoint("LEFT", ui.askSum, "RIGHT", 8, -2)
+    ui.askGo = T.Button(f, "Ask", 168, 38, function()
+        -- they may have changed it, gone, or stopped travelling since this form came up
+        local now = P.AskRow()
+        if not now or now.price ~= ask.price or ask.come and (L.Of(now.who) or {}).fee ~= ask.fee then
+            E.Print(now and "Their price has just changed. Look again." or "They are not on the market any more.")
+            if now then ask.row = now; P.Refresh() else show("list") end
+            return
+        end
+        if ask.come and not L.Resting() then return end
+        M.Ask(now, E.Clean(ui.askNote:GetText(), 80), ask.stacks, ask.come or nil)
+        show("list")
+    end, "gold", "whisper")
+    ui.askGo:SetPoint("BOTTOMRIGHT", 0, 10)
+    return f
+end
+
+-- The thing the form is about as it is on offer now, or nil
+function P.AskRow()
+    local o = ask.row
+    local d = o and M.offers[o.who.key]
+    if not d or not d.list[o.code] then return nil end
+    for _, t in ipairs(M.Things(d, o.code)) do if t.recipe == o.recipe then return t end end
+end
+
+local function refreshAsk()
+    local o = P.AskRow()
+    if not o then
+        if ask.row then E.Print("They are not on the market any more.") end
+        ask.row, view = nil, "list"
+        return P.Refresh()
+    end
+    -- the price on the form is the one a click agrees to: a new one shows first
+    local p = L.Of(o.who)
+    ask.row, ask.price, ask.fee = o, o.price, p and p.fee
+    if not (p and p.fee) then ask.come, ask.travels = false, false end
+    ui.askHead:SetText("Ask " .. o.who.name)
+    ui.askIcon:SetTexture(S.byCode[o.code].icon)
+    ui.askWhat:SetText(o.recipe > 0 and S.Label(o.code, o.recipe) or S.byCode[o.code].name)
+    local at = p and L.Name(p) or M.Zone(o.who.map)
+    ui.askWhere:SetText(join(named(o.who), at and (p and p.point and "meets at " or "now in ") .. at))
+    ui.askEach:SetText(each(o.price, o.code))
+    T.Within(ui.askWhat, E.UI.INNER - 76 - 16 - 12 - ui.askEach:GetStringWidth())
+    local y = 140
+    ui.askStacksText:SetShown(ask.stacks ~= nil); ui.askStacks:SetShown(ask.stacks ~= nil)
+    if ask.stacks then
+        ui.askStacksText:SetPoint("TOPLEFT", 2, -y); ui.askStacks:SetPoint("TOPLEFT", 0, -y - 24)
+        ui.askStacks:Refresh()
+        y = y + 72
+    end
+    ui.askWayText:SetShown(ask.travels); ui.askWay:SetShown(ask.travels)
+    if ask.travels then
+        ui.askWayText:SetPoint("TOPLEFT", 2, -y); ui.askWay:SetPoint("TOPLEFT", 0, -y - 24)
+        ui.askWay:Refresh()
+        y = y + 62
+    end
+    local blocked = ask.come and not L.Resting()
+    ui.askHint:SetPoint("TOPLEFT", 2, -y)
+    ui.askHint:SetText(blocked and "Go to an inn or a city first. They only come to players who rest there."
+        or ask.come and "Coming to you costs " .. price(p.fee) .. ". They see that you wait at " .. L.HereName() .. ". Stay there until they come."
+        or at and (p and p.point and "You meet them at " or "They are now in ") .. at .. "." or "They tell you where to meet.")
+    T.Color(ui.askHint, blocked and "red" or "dim")
+    ui.askNote:SetPoint("TOPLEFT", 0, -y - 44)
+    local sum = M.Total(o, ask.stacks, ask.come)
+    ui.askSum:SetText(price(sum))
+    ui.askSumText:SetText(sum > 0 and "in total, paid in the trade window" or "is up to you")
+    ui.askGo:SetEnabled(not blocked)
+end
+
 function P.Build(page)
-    ui.code, ui.picked = "en", {}
-    ui.views = { list = buildList(page), job = buildJob(page), post = buildPost(page) }
+    ui.code, ui.picked, ui.stacks = "en", {}, 1
+    ui.views = { list = buildList(page), job = buildJob(page), post = buildPost(page), ask = buildAsk(page) }
     for _, l in ipairs({ ui.list, ui.bids, ui.found }) do l.settled = E.UI.Refresh end
 end
 
@@ -629,7 +814,10 @@ local function status()
     if N.state == "full" then return "Not connected: all your chat channels are in use. Leave one to join." end
     if N.state == "refused" then return "Not connected: the game doesn't let this account send. Chat sellers still show." end
     local n = M.Players()
-    return n == 0 and "Live. Nobody else is offering right now." or n == 1 and "Live, 1 other player offers." or "Live, " .. n .. " other players offer."
+    if n == 0 then return "Live. Nobody else is offering right now." end
+    local zone = L.MyZone()
+    local _, near = M.Count(zone)
+    return "Live, " .. (n == 1 and "1 other player offers" or n .. " other players offer") .. (L.ZoneName(zone) and ", " .. near .. " in " .. L.ZoneName(zone) or "") .. "."
 end
 
 -- More rows than the window has room for: "Show more" makes it taller, as far as
@@ -657,11 +845,21 @@ local function refreshList()
     ui.strip:Refresh()
     ui.request:SetLabel(M.MyJob() and "Your request" or "Request a service")
     ui.join:SetShown(off())
-    ui.search:SetWidth(off() and 236 or 330)
+    -- made-up players and chat sellers are there without the market, but no zone to look in
+    local zone = L.ZoneName(L.MyZone())
+    local by = board == "offers" and not off() and (only or zone)
+    if not by then only, here = nil, nil end
+    ui.here:SetShown(by and true or false)
+    if by then
+        ui.here:SetLabel(only and "Show all" or zone)
+        T.Within(ui.here.text, 112)
+        ui.here.on:SetShown(only ~= nil or here ~= nil)
+    end
+    ui.search:SetWidth(off() and 236 or by and 170 or 330)
     local rows = {}
     for _, o in ipairs(E.char.orders) do rows[#rows + 1] = { order = o } end
     if board == "offers" then
-        for _, g in ipairs(M.ByPlayer(filter, tokens())) do putPlayer(rows, g, #tokens() > 0) end
+        for _, g in ipairs(M.ByPlayer(filter, tokens(), here and L.MyZone(), only)) do putPlayer(rows, g, #tokens() > 0) end
     else
         for _, j in ipairs(M.Jobs(filter, tokens())) do rows[#rows + 1] = { job = j } end
     end
@@ -681,6 +879,11 @@ local function refreshList()
     if #tokens() > 0 then
         ui.empty.head:SetText("Nobody has that right now")
         ui.empty.line:SetText("Request it, and players who can make it send you their price.")
+        return
+    end
+    if board == "offers" and (here or only) then
+        ui.empty.head:SetText(only and "They are not offering any more" or "Nobody offers this in " .. (L.ZoneName(L.MyZone()) or "your zone") .. " right now")
+        ui.empty.line:SetText("Click the button beside the search to see everybody.")
         return
     end
     ui.empty.head:SetText(board == "offers" and "No offers right now" or "No requests right now")
@@ -729,7 +932,7 @@ local function refreshJob()
         elseif ui.bidFor ~= want then
             ui.bidFor, ui.bidHeld, ui.bidNew = want, nil, E.UI.live and GetTime() or nil
             local p
-            if low then p = low ~= mine and M.Under(low.price) or low.price
+            if low then p = low ~= mine and M.Under(low.price, M.Floor(j)) or low.price
             else p = M.MyPrice(j)
                 if j.price > 0 and (p == 0 or p > j.price) then p = j.price end end
             ui.bid:SetText(p > 0 and E.Money(p) or "")
@@ -745,6 +948,7 @@ function P.Refresh()
     if view ~= "list" then E.UI.Stretch(0) end
     if view == "list" then refreshList()
     elseif view == "job" then refreshJob()
+    elseif view == "ask" then refreshAsk()
     else
         ui.pick:Refresh()
         local rows, listed = {}, {}
@@ -768,7 +972,10 @@ function P.Refresh()
         local mats = S.TakesMats(ui.code)
         ui.mats:SetShown(mats); ui.matsText:SetShown(mats)
         ui.mats:Refresh()
-        ui.text:SetWidth(mats and 528 - 38 - 28 - math.ceil(ui.matsText:GetStringWidth()) or 528)
+        local pile = S.ByStack(ui.code)
+        ui.stackPick:SetShown(pile); ui.stackText:SetShown(pile)
+        ui.stackPick:Refresh()
+        ui.text:SetWidth(pile and 528 - 220 - 28 - math.ceil(ui.stackText:GetStringWidth()) or mats and 528 - 38 - 28 - math.ceil(ui.matsText:GetStringWidth()) or 528)
         ui.chosen:SetText(#ui.picked > 1 and #ui.picked .. " chosen, one price" or ui.picked[1] and S.Label(ui.code, ui.picked[1]) or name)
         ui.go:SetLabel(off() and "Join, get offers" or "Get offers")
     end
@@ -781,3 +988,7 @@ function P.Tick()
     last = GetTime()
     E.UI.Refresh()
 end
+
+-- Resting decides whether they can come to me; another zone, who is near
+E.RegisterEvent("PLAYER_UPDATE_RESTING", function() if view == "ask" then E.UI.Refresh() end end)
+E.RegisterEvent("ZONE_CHANGED_NEW_AREA", function() E.UI.Refresh() end)

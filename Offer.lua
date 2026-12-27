@@ -73,7 +73,7 @@ function O.Auto(noLink, place, bare)
         local same = on[1].price
         for _, it in ipairs(on) do if it.price ~= same then same = nil end end
         local p = { name = NAMES[s.code] or s.name, rank = rank > 0 and not bare and " " .. rank or "", on = {}, n = 0, code = s.code,
-            price = same and same > 0 and " (" .. E.Money(same) .. ")" or "" }
+            price = same and same > 0 and " (" .. E.Money(math.max(same, S.Floor(s.code))) .. (S.ByStack(s.code) and " a stack" or "") .. ")" or "" }
         if not S.Single(s.code) and s.code ~= "fw" and not (#on == 1 and on[1].id == 0) then
             for _, it in ipairs(on) do
                 p.on[#p.on + 1] = short(s.code, it.id) .. (not same and it.price > 0 and " " .. E.Money(it.price) or "")
@@ -82,7 +82,12 @@ function O.Auto(noLink, place, bare)
         parts[i] = p
         craft = craft or (s.line ~= nil and s.code ~= "lo")
     end
-    local tail = craft and ". Your mats, tips welcome. Whisper me!" or ". Whisper me!"
+    -- where: only what I set myself
+    local spot, fee = E.Places.Spot(), E.Places.Fee()
+    local where = spot and E.Places.Name(spot)
+    where = where and ". Meet at " .. where or ""
+    if fee then where = where .. ". I can come to your inn" .. (fee > 0 and " (+" .. E.Money(fee) .. ")" or "") end
+    local tail = where .. (craft and ". Your mats, tips welcome. Whisper me!" or ". Whisper me!")
     local function whole()
         local out = {}
         for i, p in ipairs(parts) do

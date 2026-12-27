@@ -123,7 +123,10 @@ local function makeRow(parent)
             O.Changed()
             return
         end
-        savePrice(t, function(v) S.SetPrice(it.code, it.id, v) end)
+        savePrice(t, function(v)
+            if v < S.Floor(it.code) then v = S.Floor(it.code); E.Print(S.FloorText(it.code)) end
+            S.SetPrice(it.code, it.id, v)
+        end)
     end)
     r.missing = T.Text(r, "cap", "faint", "RIGHT")
     r.missing:SetPoint("RIGHT", -14, 0)
@@ -140,6 +143,7 @@ local function makeRow(parent)
             T.TipLine(GameTooltip, S.byCode[it.code].help, "text", true)
             T.TipLine(GameTooltip, "Scrolls in your bags: " .. S.Stock(it.code), "gold")
         end
+        if S.ByStack(it.code) then T.TipLine(GameTooltip, "The price is for one stack. " .. S.FloorText(it.code), "gold", true) end
         if not it.known then
             T.TipLine(GameTooltip, it.code == "tp" and "Needs a portal spell. Yours come at level 40." or "You don't have this one yet.", "red")
         elseif it.id == 0 and not S.Single(it.code) then
@@ -173,7 +177,8 @@ local function fillRow(r, it)
         -- its own price; without one the hint is what the whole service costs
         local o = E.char.offer[it.code]
         local own = o and o.items[it.id] and o.items[it.id].price
-        r.price.hint:SetText(E.PriceText(o and o.price))
+        own = own and math.max(own, S.Floor(it.code))
+        r.price.hint:SetText(E.PriceText(math.max(o and o.price or 0, S.Floor(it.code))))
         r.price.was = own and E.PriceText(own) or ""
         r.price:SetText(r.price.was)
     end
@@ -279,7 +284,7 @@ function P.List()
         else things = S.Rows(s.code, tokens, all) end
         for _, it in ipairs(things) do
             it.code = s.code
-            local g = sec.code == "class" and ((s.code == "po" or s.code == "tp") and "Portals" or s.code == "fw" and "Food and water" or "Services") or it.group
+            local g = sec.code == "class" and ((s.code == "po" or s.code == "tp") and "Portals" or s.code == "fw" and "Food and water, price per stack" or "Services") or it.group
             if g ~= group and g and g ~= "" then rows[#rows + 1] = { head = g } end
             group = g
             rows[#rows + 1] = it

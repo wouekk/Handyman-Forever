@@ -42,6 +42,7 @@ local function Round(dx, dy)
     if kind == "TRICORNER" then return where:find(tall) ~= nil or where:find(wide) ~= nil end
     return true
 end
+MB.Round = Round
 
 -- Sends the spot to the edge in the direction (dx, dy) from the centre. How far
 -- that is depends on the shape: a square's edge is where the longer side runs out.

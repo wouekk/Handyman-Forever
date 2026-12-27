@@ -61,7 +61,7 @@ local STYLE = {
 local ICON = {}
 for i, n in ipairs({ "work", "shop", "coins", "gear", "close", "check", "addplayer", "choose",
     "shout", "clock", "deal", "tag", "inbox", "swap", "whisper", "wait", "hammer", "wrench", "key", "scroll",
-    "bids", "star", "back", "plus", "bug", "pencil", "down", "up", "refresh" }) do
+    "bids", "star", "back", "plus", "bug", "pencil", "down", "up", "refresh", "pin" }) do
     ICON[n] = { ((i - 1) % 8) / 8, floor((i - 1) / 8) / 8 }
 end
 
@@ -120,12 +120,96 @@ local function fontFor(weight)
     return MEDIA .. "Fonts\\Inter-" .. weight .. ".ttf"
 end
 
--- SetFont can answer false for an addon's font that does load, so the game's
--- own font goes on first and the answer is not trusted.
+-- A text takes a font FAMILY: the game looks at the letters in it and picks the
+-- member font for that alphabet, so a Korean, Chinese or Russian name shows on every
+-- client. The same way as in EasyPvP and Dropsy. Two rules of this engine: a plain
+-- SetFont on a text pins its font for good, so texts only ever get SetFontObject; and
+-- a shadow only draws when the font object carries it.
+local ALPHABETS = { "roman", "russian", "korean", "simplifiedchinese", "traditionalchinese" }
+local GAME_FILES = {
+    russian = "Fonts\\FRIZQT___CYR.TTF", korean = "Fonts\\2002.TTF",
+    simplifiedchinese = "Fonts\\ARKai_T.ttf", traditionalchinese = "Fonts\\blei00d.TTF",
+}
+-- the alphabet this client's own language is written in
+local OWN = ({ ruRU = "russian", koKR = "korean", zhCN = "simplifiedchinese", zhTW = "traditionalchinese" })[LOCALE]
+local families, familyCount = {}, 0
+
+-- Our file over the game's. SetFont can answer false for a file the game has not
+-- read yet (fresh start), so T.RefreshFonts asks again until it says yes.
+local function dress(f)
+    if not f.path or f.loaded then return end
+    f.loaded = true
+    for _, member in ipairs(f.ours) do
+        local ok, answer = pcall(member.SetFont, member, f.path, f.size, "")
+        if not ok or answer == false then f.loaded = false end
+    end
+end
+
+-- own: a number for a text field, which gets a family of its own
+local function family(path, size, flat, own)
+    if not CreateFontFamily then return nil end
+    local key = table.concat({ path or "", size, flat and 1 or 0, own or "" }, "|")
+    local f = families[key]
+    if f then dress(f) end
+    if f ~= nil then return f end
+    families[key] = false
+    local inter = path and path:find(MEDIA, 1, true) == 1       -- Inter has Cyrillic letters too
+    local members, takes = {}, {}
+    for i, a in ipairs(ALPHABETS) do
+        takes[a] = a == "roman" or a == OWN or a == "russian" and inter
+        members[i] = { alphabet = a, height = size, flags = "",
+            file = (a == "roman" or a == OWN) and (STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF") or GAME_FILES[a] }
+    end
+    familyCount = familyCount + 1
+    local ok, object = pcall(CreateFontFamily, "Handyman_Font" .. familyCount, members)
+    if not (ok and object) then return false end
+    f = { object = object, path = path, size = size, ours = {} }
+    local function shade(o)
+        o:SetShadowOffset(1, -1)
+        o:SetShadowColor(0, 0, 0, flat and 0 or 0.5)
+    end
+    shade(object)
+    for _, a in ipairs(ALPHABETS) do
+        local member = object:GetFontObjectForAlphabet(a)
+        if member then
+            shade(member)
+            if takes[a] then f.ours[#f.ours + 1] = member end
+        end
+    end
+    dress(f)
+    families[key] = f
+    return f
+end
+
+-- A font object brings its own colour, sides and spacing: what a text had stays
+local KEEP = { "TextColor", "JustifyH", "JustifyV", "Spacing" }
 local function applyFont(fs)
     local size, path = fs._hmSize, fontFor(fs._hmWeight)
-    fs:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", size, "")
-    if path then pcall(fs.SetFont, fs, path, size, "") end
+    local f = family(path, size, fs._hmFlat, fs._hmField)
+    if not f then                                -- no families: one font for everything
+        fs:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", size, "")
+        if path then pcall(fs.SetFont, fs, path, size, "") end
+        return
+    end
+    if fs._hmFont == f then return end
+    local had = {}
+    for i, k in ipairs(fs._hmFont and KEEP or {}) do
+        if fs["Get" .. k] then had[i] = { pcall(fs["Get" .. k], fs) } end
+    end
+    fs:SetFontObject(f.object)
+    fs._hmFont = f
+    for i, k in ipairs(KEEP) do
+        if had[i] and had[i][1] and had[i][2] ~= nil then pcall(fs["Set" .. k], fs, unpack(had[i], 2)) end
+    end
+end
+
+-- Dark words on gold carry no shadow
+local function flat(fs, on)
+    on = on or nil
+    if fs._hmFlat == on then return end
+    fs._hmFlat = on
+    applyFont(fs)
+    if not fs._hmFont then fs:SetShadowColor(0, 0, 0, on and 0 or 0.5) end
 end
 
 local function track(fs, style)
@@ -373,8 +457,10 @@ function T.Text(parent, style, colour, justify, layer)
     track(fs, style)
     fs:SetJustifyH(justify or "LEFT")
     fs:SetWordWrap(false)
-    fs:SetShadowOffset(1, -1)
-    fs:SetShadowColor(0, 0, 0, 0.5)
+    if not fs._hmFont then
+        fs:SetShadowOffset(1, -1)
+        fs:SetShadowColor(0, 0, 0, 0.5)
+    end
     return T.Color(fs, colour or "text")
 end
 
@@ -446,7 +532,7 @@ function T.Dress(b, text, kind, glyph)
         self.edge:SetColor("line", dead and k.line * 0.5 or k.line)
         T.Color(self.text, dead and "faint" or k.words)
         if self.glyph then T.Color(self.glyph, dead and "faint" or k.words) end
-        self.text:SetShadowColor(0, 0, 0, (self.kind == "gold" and not dead) and 0 or 0.5)
+        flat(self.text, self.kind == "gold" and not dead)
     end
     function b:SetKind(v) if self.kind ~= v then self.kind = v; self:Paint() end end
     function b:SetDead(v) self.dead = v and true or nil; self:Paint() end
@@ -652,6 +738,7 @@ function T.Choice(parent, values, cell, getter, setter)
             local on = getter() == v[1]
             self.cells[i].back:SetShown(on)
             T.Color(self.cells[i].text, on and "ink" or "dim")
+            flat(self.cells[i].text, on)
         end
     end
     f:Refresh()
@@ -697,17 +784,18 @@ function T.Slider(parent, width, minV, maxV, step, getter, setter, fmt)
 end
 
 -- A text field. bare: its box only shows under the mouse or while typing.
+-- Its font is its own: a box without one would share the chat's
 local fieldFont = 0
+local function ownFont(eb)
+    fieldFont = fieldFont + 1
+    eb._hmField = fieldFont
+    if not CreateFontFamily then eb:SetFontObject(CreateFont and CreateFont("Handyman_FieldFont" .. fieldFont) or ChatFontNormal) end
+end
 function T.Field(parent, width, height, hint, bare)
     local eb = CreateFrame("EditBox", nil, parent)
     eb:SetSize(width, height)
     eb:SetAutoFocus(false)
-    if CreateFont then           -- a box without its own font object would share the chat's
-        fieldFont = fieldFont + 1
-        eb:SetFontObject(CreateFont("Handyman_FieldFont" .. fieldFont))
-    else
-        eb:SetFontObject(ChatFontNormal)
-    end
+    ownFont(eb)
     track(eb, bare and "sub" or "body")
     T.Color(eb, bare and "dim" or "text")
     eb:SetTextInsets(bare and 6 or 10, bare and 6 or 10, 0, 0)
@@ -1036,12 +1124,7 @@ function T.Area(parent, width, height, hint, scrolls)
     eb.frame = f
     eb:SetMultiLine(true)
     eb:SetAutoFocus(false)
-    if CreateFont then
-        fieldFont = fieldFont + 1
-        eb:SetFontObject(CreateFont("Handyman_FieldFont" .. fieldFont))
-    else
-        eb:SetFontObject(ChatFontNormal)
-    end
+    ownFont(eb)
     track(eb, "body")
     T.Color(eb, "text")
     if sf then

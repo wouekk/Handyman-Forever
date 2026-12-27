@@ -14,6 +14,11 @@
 --  Since 0.16.0 Y, N, F and K end with the service, as one player can do two
 --  things for me at once, and O ends with how many parts there are. Older
 --  versions don't read these fields, and without them the only order counts.
+--  Since 0.18.0 also P, where a provider is (Places.lua), and conjured food and
+--  water go by the stack: A ends with the stacks and, for somebody who comes to me,
+--  with where I wait; Q ends with the stacks. The stacks also stand in front of the
+--  note, for older versions. Nothing under the lowest price of a stack is shown,
+--  bid or asked (S.Floor).
 --  L: the owner only logs out and comes back with the same request, so bids stay.
 --  Older versions don't know it and keep the request until they miss its repeats.
 --
@@ -36,6 +41,7 @@ M.offers = {}          -- [key] = { key, addr, name, class, map, till, list = { 
 M.jobs = {}            -- [owner key] = { id, key, addr, name, class, map, code, recipe, price, text, at, till, bids = { [key] = bid } }
 M.chat = {}            -- [key/code]: sellers seen in public chat
 M.MAX_WANTS = 6        -- things in one request
+M.MAX_STACKS = 40
 M.JOB_TIME = 1800      -- how long a posted job stands
 M.CHAT_TIME = 600
 local early = {}         -- [owner/bidder] = a bid heard before its job was: { from, fields, at }
@@ -59,6 +65,9 @@ function M.Zone(map)
     local info = E.Call(C_Map and C_Map.GetMapInfo, map)
     return type(info) == "table" and E.Str(info.name) or nil
 end
+
+-- A provider moved or changed where they meet (Places)
+function M.Moved() changed() end
 
 local function class(v) return v and v:match("^[A-Z]+$") and #v < 16 and v or nil end
 
@@ -156,21 +165,26 @@ local function jobText()
     local function whole(text, ...)
         return N.Pack("Q", j.id, j.code, j.recipe, j.price, myClass(), myMap(), math.max(1, j.till - time()), text, ...)
     end
-    local note, mats = N.Word(j.text, 120), 0
+    local note, mats, stacks = N.Word(j.text, 120), 0, 0
+    if j.stacks then
+        local words = S.Stacks(j.stacks) .. (note ~= "" and ", " or "")
+        note, stacks = words .. note, #words
+    end
     if j.mats then
         local words = M.MATS .. (note ~= "" and ", " or "")
         note, mats = words .. note, #words
     end
     if not j.recipes then
+        if j.stacks then return whole(note, "", 0, 0, j.stacks, stacks) end
         if j.mats then return whole(note, "", 0, mats) end
         return whole(note)
     end
     -- names for older versions, then my words, then the list, where my words start,
     -- and how many of them are about the materials
     local ids = packIds(j.recipes)
-    local room = N.MAX - #whole(note, ids, 999, mats) - 2
+    local room = N.MAX - #whole(note, ids, 999, mats, 99, 99) - 2
     local names = N.Word(S.Labels(j.code, j.recipes), math.max(0, room)) .. ", "
-    return whole(names .. note, ids, #names, mats)
+    return whole(names .. note, ids, #names, mats, j.stacks or 0, stacks)
 end
 
 local function bidText(owner, b) return N.Pack("B", owner, b.id, b.price, myClass(), b.rank or 0) end
@@ -179,6 +193,7 @@ local function bidText(owner, b) return N.Pack("B", owner, b.id, b.price, myClas
 local function tell(to)
     local j, r = jobText(), E.Stars.Message()
     sendOffers(offerTexts(), to)
+    E.Places.Tell(to)
     if j then N.Send(j, to, "Q") end
     for owner, b in pairs(E.char.bids) do
         if M.jobs[owner] and M.jobs[owner].id == b.id then N.Send(bidText(owner, b), to, "B" .. owner) end
@@ -314,7 +329,7 @@ N.On("O", function(from, f)
     for id, p in f[10]:gmatch("(%w+)%-?(%w*)%.") do
         id = int36(id, 9999999)
         p = p == "" and base or int36(p, E.MAX_PRICE)
-        if id and p and n < 100 then
+        if id and p and n < 100 and p >= S.Floor(code) then
             if o.items[id] ~= p then
                 -- a new thing changes the list, a new price only that thing
                 if not o.items[id] and o.things then o.things = nil end
@@ -342,6 +357,7 @@ N.On("O", function(from, f)
 end)
 
 local function drop(key)
+    E.Places.Drop(key)
     if M.offers[key] then M.offers[key] = nil; changed(true) end
 end
 N.On("C", function(from) drop(from.key) end)       -- closed; bids and requests of theirs stay
@@ -455,7 +471,7 @@ end
 
 local function chatFits(c, code, tokens)
     if code ~= "" and c.code ~= code or M.offers[c.key] then return false end
-    local h = c.text:lower()
+    local h = S.Fold(c.text)
     for _, w in ipairs(tokens or {}) do
         if not h:find(w, 1, true) and not S.Match(c.code, 0, { w }) then return false end
     end
@@ -482,10 +498,12 @@ end
 --   they have in total, price, mixed, under }, or { who, chat = row } for a seller seen in chat.
 -- A chat row is { who, code, chat = when, text, price = 0, rank = 0 }.
 -- Me first on the whole board, otherwise the cheapest first, tips after, chat last.
-function M.ByPlayer(code, tokens)
+-- near: only who is in this zone, or meets there. only: { [key] = true }, just these.
+function M.ByPlayer(code, tokens, near, only)
     local list, prices, fits = {}, cheapest(), {}
     local search = tokens and #tokens > 0
     local function player(d)
+        if near and not E.Places.IsNear(d, near) or only and not only[d.key] then return end
         local g
         for _, s in ipairs(S.list) do
             local c = s.code
@@ -515,7 +533,7 @@ function M.ByPlayer(code, tokens)
     for _, d in pairs(M.offers) do player(d) end
     local seen = {}
     for _, c in pairs(M.chat) do
-        if chatFits(c, code, tokens) then
+        if not near and not only and chatFits(c, code, tokens) then
             local g = seen[c.key]
             if not g then
                 g = { who = c, hits = {}, parts = {}, all = 0, under = 0, price = 0 }
@@ -542,6 +560,22 @@ function M.ByPlayer(code, tokens)
     return list
 end
 
+-- How many others offer each service, and how many of them near: { [code] = { n, near } }.
+-- Second: how many players are near.
+function M.Count(near)
+    local out, here = {}, 0
+    for _, d in pairs(M.offers) do
+        local at = E.Places.IsNear(d, near)
+        if at then here = here + 1 end
+        for c in pairs(d.list) do
+            local n = out[c] or { 0, 0 }
+            n[1], n[2] = n[1] + 1, n[2] + (at and 1 or 0)
+            out[c] = n
+        end
+    end
+    return out, here
+end
+
 -- What a player offers beside the things that fit
 function M.Rest(g)
     local has, out, prices = {}, {}, cheapest()
@@ -554,17 +588,18 @@ function M.Rest(g)
     return out
 end
 
--- A little under a price: about 5%, in whole silver where that makes sense
-function M.Under(price)
-    if price <= 1 then return nil end
+-- A little under a price: about 5%, in whole silver where that makes sense. floor:
+-- the lowest there can be; nil when there is nothing between.
+function M.Under(price, floor)
+    if price <= math.max(1, floor or 0) then return nil end
     local p = math.floor(price * 0.95)
     if p >= 200 then p = math.floor(p / 100) * 100 end
-    return math.max(1, math.min(p, price - 1))
+    return math.max(1, floor or 0, math.min(p, price - 1))
 end
 
 -- My listed price goes under the cheapest other one, from my click
 function M.GoLower(row)
-    local p = row.rival and M.Under(row.rival)
+    local p = row.rival and M.Under(row.rival, S.Floor(row.code))
     if not p then return end
     S.SetPrice(row.code, row.recipe, p)
     E.Print("%s is now %s.", S.Label(row.code, row.recipe), E.Money(p))
@@ -632,8 +667,15 @@ local function fail(o, head)
     changed()
 end
 
--- row: a thing from M.Things, or somebody seen in chat
-function M.Ask(row, note)
+-- What a thing costs me: price a stack times the stacks, and the way to me
+function M.Total(row, stacks, come)
+    local p = E.Places.Of(row.who)
+    return math.min(E.MAX_PRICE, row.price * (stacks or 1) + (come and p and p.fee or 0))
+end
+
+-- row: a thing from M.Things, or somebody seen in chat. stacks: of food or water.
+-- come: they come to me, and hear where I wait
+function M.Ask(row, note, stacks, come)
     local d = row.who
     note = N.Word(note or "", 100)
     if row.chat then           -- no Handyman there: a whisper, which I send myself
@@ -645,10 +687,22 @@ function M.Ask(row, note)
     end
     if not d.demo then
         N.Drop("K" .. row.code, d.addr)         -- cancelled a moment ago: the new wish counts
-        N.Send(row.recipes and N.Pack("A", row.code, 0, myClass(), note, packIds(row.recipes)) or N.Pack("A", row.code, row.recipe, myClass(), note), d.addr)
+        local text = N.Pack("A", row.code, row.recipes and 0 or row.recipe, myClass(), note, packIds(row.recipes or {}))
+        if come then
+            local map, x, y = E.Places.Here()
+            text = N.Pack(text, stacks or 0, 1, map or 0, x and math.floor(x * 1000 + 0.5) or "", y and math.floor(y * 1000 + 0.5) or "",
+                N.Word(E.Places.HereName(), 40))
+        elseif stacks then
+            text = N.Pack(text, stacks)
+        end
+        N.Send(text, d.addr)
     end
     local wants = M.Wants(row)
-    local o = addOrder(d, row.code, row.price, #wants > 0 and S.Labels(row.code, wants) or note ~= "" and note or nil)
+    local what = #wants > 0 and S.Labels(row.code, wants) or note ~= "" and note or nil
+    if stacks then what = (what or S.byCode[row.code].name) .. ", " .. S.Stacks(stacks) end
+    local o = addOrder(d, row.code, M.Total(row, stacks, come), what)
+    -- where I go, or that they come to me
+    o.come, o.place = come or nil, not come and E.Places.Of(d) or nil
     if d.demo then E.Test.Asked(d) end
     return o
 end
@@ -671,10 +725,13 @@ function M.Finish(o)
 end
 
 -- A new customer from the market goes where all customers go: Post offer, and the popup
-local function lead(from, code, recipe, price, cls, text, won, recipes)
+-- stacks, come = { map, x, y, label }: since 0.18.0
+local function lead(from, code, recipe, price, cls, text, won, recipes, stacks, come)
     local guess
     if recipes then guess, recipe = S.Labels(code, recipes), nil elseif recipe > 0 then guess = S.Label(code, recipe) else guess, recipe = S.Guess(code, text) end
+    if stacks then guess = (guess or S.byCode[code].name) .. ", " .. S.Stacks(stacks) end
     E.Reader.FromMarket({
+        come = come,
         id = from.key .. "/" .. code, key = from.key, addr = from.addr, name = from.name, class = cls, code = code, text = text,
         price = price, won = won, market = true, at = time(), guess = guess, recipe = recipe, recipes = recipes, demo = from.demo,
     })
@@ -683,12 +740,20 @@ end
 N.On("A", function(from, f, private)
     local recipe = N.Int(f[3], 0, 9999999)
     if not private or not recipe or not known(f[2]) then return end
-    local ask = { code = f[2], recipe = recipe, recipes = readIds(f[6]) }
-    if not (E.char.open and M.OnOffer(ask)) or not ask.recipes and recipe == 0 and not S.IsOn(f[2], 0) then
+    local ask = { code = f[2], recipe = recipe, recipes = readIds(f[6]), stacks = S.ByStack(f[2]) and N.Int(f[7], 1, M.MAX_STACKS) or nil }
+    local come, fee
+    if f[8] == "1" then
+        fee = E.Places.Fee()
+        local x, y = N.Int(f[10], 0, 1000), N.Int(f[11], 0, 1000)
+        come = { map = N.Int(f[9], 0, 99999) or 0, x = x and y and x / 1000, y = x and y and y / 1000, label = E.Clean(f[12], 40) }
+        if not come.x then come.x, come.y = nil, nil end
+    end
+    if not (E.char.open and M.OnOffer(ask)) or not ask.recipes and recipe == 0 and not S.IsOn(f[2], 0)
+        or come and not fee then          -- I don't travel any more
         N.Send(N.Pack("N", f[2]), from.addr)
         return
     end
-    lead(from, f[2], recipe, M.MyPrice(ask), class(f[4]), E.Clean(f[5], 100), nil, ask.recipes)       -- my price of this moment
+    lead(from, f[2], recipe, math.min(E.MAX_PRICE, M.MyPrice(ask) + (fee or 0)), class(f[4]), E.Clean(f[5], 100), nil, ask.recipes, ask.stacks, come)       -- my price of this moment
 end)
 
 -- What a price they name means to me
@@ -789,7 +854,7 @@ end
 
 -- wants: spell ids, or none when the words say it (one id as a number will do).
 -- false when it can't be: a made-up request never takes the place of a real one.
-function M.Post(code, wants, text, price, mats)
+function M.Post(code, wants, text, price, mats, stacks)
     if E.Test.on and M.MyJob() and not E.char.job.demo then
         E.Print("Your real request is still open. Close it first, or end the test with /handy test clear.")
         return false
@@ -797,7 +862,12 @@ function M.Post(code, wants, text, price, mats)
     if type(wants) == "number" then wants = wants > 0 and { wants } or {} end
     local recipe, recipes = #wants == 1 and wants[1] or 0, #wants > 1 and wants or nil
     text = E.Clean(text, 120)
-    E.char.job = { id = time() % 1000000, code = code, recipe = recipe, recipes = recipes, mats = mats and S.TakesMats(code) or nil, text = text, price = price, at = time(), till = time() + M.JOB_TIME,
+    stacks = S.ByStack(code) and stacks or nil
+    if price > 0 and price < M.Floor({ code = code, recipe = recipe, recipes = recipes, stacks = stacks }) then
+        E.Print(S.FloorText(code))
+        return false
+    end
+    E.char.job = { stacks = stacks, id = time() % 1000000, code = code, recipe = recipe, recipes = recipes, mats = mats and S.TakesMats(code) or nil, text = text, price = price, at = time(), till = time() + M.JOB_TIME,
         bids = {}, demo = E.Test.on }
     local t = jobText()
     if t then N.Send(t, nil, "Q") else E.Test.Posted(E.char.job) end
@@ -845,6 +915,8 @@ N.On("Q", function(from, f)
     local mats = N.Int(f[12], 1, 40)
     from.mats = mats ~= nil and S.TakesMats(from.code) or nil
     if mats then f[9] = (f[9] or ""):sub(mats + 1) end
+    from.stacks = S.ByStack(from.code) and N.Int(f[13], 1, M.MAX_STACKS) or nil
+    if from.stacks then f[9] = (f[9] or ""):sub((N.Int(f[14], 0, 40) or 0) + 1) end
     from.text, from.till, from.at = E.Clean(f[9], 120), time() + left, again and old.at or time() - (M.JOB_TIME - left)
     from.bids = again and old.bids or {}
     from.seen = GetTime()
@@ -896,13 +968,19 @@ end
 -- The customer's own words, with the materials in front
 M.MATS = "I have the materials"
 function M.Words(job)
-    if not job.mats then return job.text end
-    return M.MATS .. (job.text ~= "" and ", " .. job.text or "")
+    local first = job.stacks and S.Stacks(job.stacks) or job.mats and M.MATS
+    if not first then return job.text end
+    return first .. (job.text ~= "" and ", " .. job.text or "")
+end
+
+-- The least all of it can cost
+function M.Floor(job)
+    return S.Floor(job.code) * math.max(1, #M.Wants(job)) * (job.stacks or 1)
 end
 -- What is left to say next to the title, which is the words where nothing is named
 function M.Note(job)
     if #M.Wants(job) > 0 then return M.Words(job) end
-    return job.mats and M.MATS or ""
+    return job.stacks and S.Stacks(job.stacks) or job.mats and M.MATS or ""
 end
 
 function M.Title(job)
@@ -927,9 +1005,9 @@ end
 -- My own prices for all of it; what I do for a tip adds nothing
 function M.MyPrice(job)
     local wants, sum = M.Wants(job), 0
-    if #wants == 0 then return S.Price(job.code, 0) end
+    if #wants == 0 then return math.min(S.Price(job.code, 0) * (job.stacks or 1), E.MAX_PRICE) end
     for _, id in ipairs(wants) do sum = sum + S.Price(job.code, id) end
-    return math.min(sum, E.MAX_PRICE)
+    return math.min(sum * (job.stacks or 1), E.MAX_PRICE)
 end
 
 -- What a player on the offers board asks for all of it, or nil
@@ -940,7 +1018,8 @@ local function listPrice(d, job)
         if not o.items[id] then return nil end
         sum = sum + o.items[id]
     end
-    return math.min(sum, E.MAX_PRICE)
+    if job.stacks and not E.Places.Knows(d) then return nil end
+    return math.min(sum * (job.stacks or 1), E.MAX_PRICE)
 end
 
 -- The bids on a job, lowest first; the earlier one wins a tie
@@ -989,6 +1068,7 @@ function M.HearBid(from, f, late)
         changed()
         return
     end
+    if price < M.Floor(j) then return end
     if not old and count(j.bids) >= MAX_BIDS then return end
     if old and old.price == price then return end
     local before = M.Lowest(j)
@@ -1007,7 +1087,7 @@ function M.Bid(job, price)
     local rank = S.mine[job.code] and S.mine[job.code].rank or 0
     -- with what the request says, as after a /reload they may pick me before I hear it again
     local b = { key = E.MyKey(), name = E.UnitFullName("player"), class = myClass(), price = price, rank = rank, at = time(), me = true, id = job.id,
-        ask = { code = job.code, recipe = job.recipe, recipes = job.recipes, text = M.Words(job), class = job.class } }
+        ask = { code = job.code, recipe = job.recipe, recipes = job.recipes, stacks = job.stacks, text = M.Words(job), class = job.class } }
     job.bids[b.key] = b
     if not job.demo then
         E.char.bids[job.key] = b
@@ -1034,10 +1114,12 @@ function M.Accept(bid)
     if not j or j.picked then return end
     -- answers have no request in them, so an older order with them for this service ends here
     if bid.listed then
-        M.Ask({ who = bid.who, code = j.code, recipe = j.recipe, recipes = j.recipes, price = bid.price }, M.Words(j))
+        M.Ask({ who = bid.who, code = j.code, recipe = j.recipe, recipes = j.recipes, price = math.floor(bid.price / (j.stacks or 1)) }, M.Words(j), j.stacks)
     else
         if not bid.demo then N.Send(N.Pack("W", j.id, bid.price), bid.addr) end
-        addOrder(bid, j.code, bid.price, M.Title(j))
+        local o = addOrder(bid, j.code, bid.price, M.Title(j) .. (j.stacks and ", " .. S.Stacks(j.stacks) or ""))
+        local d = M.offers[bid.key]
+        o.place = d and E.Places.Of(d) or nil
     end
     j.picked, j.pickedName, j.pickedAt = bid.key, bid.name, time()
     N.Drop("Q")
@@ -1049,7 +1131,7 @@ N.On("W", function(from, f, private)
     if not private then return end
     local b, j = E.char.bids[from.key], M.jobs[from.key]
     -- bids from before 0.16.0 don't say what they were for, then only the request does
-    local ask = b and b.ask or j and { code = j.code, recipe = j.recipe, recipes = j.recipes, text = M.Words(j), class = j.class }
+    local ask = b and b.ask or j and { code = j.code, recipe = j.recipe, recipes = j.recipes, stacks = j.stacks, text = M.Words(j), class = j.class }
     if not b or not ask or not known(ask.code) or tostring(b.id) ~= f[2] or j and j.id ~= b.id or N.Int(f[3], 1, E.MAX_PRICE) ~= b.price then
         N.Send(ask and N.Pack("N", ask.code) or "N", from.addr)
         return
@@ -1060,7 +1142,7 @@ N.On("W", function(from, f, private)
     if job then
         N.Send(N.Pack("Y", job.price or b.price, ask.code), from.addr)
     else
-        lead(from, ask.code, ask.recipe or 0, b.price, ask.class, ask.text, true, ask.recipes)
+        lead(from, ask.code, ask.recipe or 0, b.price, ask.class, ask.text, true, ask.recipes, ask.stacks)
     end
     changed()
 end)
@@ -1071,7 +1153,7 @@ function M.Jobs(code, tokens)
     for _, j in pairs(M.jobs) do
         local fits = code == "" or j.code == code
         if fits and tokens then
-            local h = j.text:lower()
+            local h = S.Fold(j.text)
             for _, w in ipairs(tokens) do
                 local one = { w }
                 local hit = h:find(w, 1, true) or S.Match(j.code, 0, one)
@@ -1113,6 +1195,7 @@ end)
 -- Off the market. Sellers seen in chat are not from there and stay.
 function M.Forget()
     M.offers, M.jobs, early = {}, {}, {}
+    E.Places.Forget()
     changed(true)
 end
 

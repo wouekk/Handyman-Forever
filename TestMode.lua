@@ -45,7 +45,7 @@ local function clear()
     for k, j in pairs(M.jobs) do if j.demo then M.jobs[k] = nil end end
     forget()
     if E.char.job and E.char.job.demo then E.char.job = nil end
-    E.Fire("LEAD"); E.Fire("JOBS"); E.Fire("OPEN")
+    E.Fire("LEAD"); E.Fire("JOBS"); E.Fire("OPEN"); E.Fire("PLACES")
 end
 
 -- Made-up stars, only on made-up players
@@ -58,16 +58,19 @@ end
 
 local function market(code, recipe)
     local M = E.Market
-    local function offer(name, class, map, list, ...)
-        local d = person(name, class, map)
+    local function offer(name, class, place, list, ...)
+        local d = person(name, class, place.map)
+        d.place = place
         d.list, d.till, d.several = list, GetTime() + 3600, true
         M.offers[d.key] = d
         stars(d.key, "s", ...)
     end
-    offer("Demo Alden", "PRIEST", 1453, { en = { price = 12000, rank = 300, items = { [20034] = 22000, [23804] = 18000, [20025] = 15000, [1248661] = 12000 } } }, 5, 5, 4, 5, 5, 5)
-    offer("Demo Brisa", "MAGE", 1453, { en = { price = 14500, rank = 295, items = { [20034] = 24500, [20025] = 14500, [20023] = 9000 } }, po = { price = 5000, rank = 0, items = { [11416] = 5000, [11419] = 6000 } } }, 4, 3, 5)
-    offer("Demo Corvin", "ROGUE", 1455, { lo = { price = 1500, rank = 300, items = { [0] = 1500 } } }, 5, 5)
-    offer("Demo Dagna", "WARRIOR", 1455, { bs = { price = 20000, rank = 300, items = { [0] = 20000 } } })
+    offer("Demo Alden", "PRIEST", { map = 1453, x = 0.49, y = 0.86, label = "Mage Quarter", fee = 5000 }, { en = { price = 12000, rank = 300, items = { [20034] = 22000, [23804] = 18000, [20025] = 15000, [1248661] = 12000 } } }, 5, 5, 4, 5, 5, 5)
+    offer("Demo Brisa", "MAGE", { map = 1453, x = 0.62, y = 0.71, label = "Trade District", point = true }, { en = { price = 14500, rank = 295, items = { [20034] = 24500, [20025] = 14500, [20023] = 9000 } }, po = { price = 5000, rank = 0, items = { [11416] = 5000, [11419] = 6000 } } }, 4, 3, 5)
+    offer("Demo Corvin", "ROGUE", { map = 1455, x = 0.25, y = 0.72, label = "The Commons" }, { lo = { price = 1500, rank = 300, items = { [0] = 1500 } } }, 5, 5)
+    offer("Demo Gwen", "MAGE", { map = 1453, x = 0.51, y = 0.75, label = "Valley of Heroes", point = true, fee = 2500 },
+        { fw = { price = 3500, rank = 0, items = { [10140] = 3500, [28612] = 3334 } } }, 5, 4)
+    offer("Demo Dagna", "WARRIOR", { map = 1455, x = 0.5, y = 0.45, label = "The Great Forge" }, { bs = { price = 20000, rank = 300, items = { [0] = 20000 } } })
     local function job(name, class, c, id, text, price, ...)
         local j = person(name, class, 1453)
         j.id, j.recipe, j.code, j.text, j.price, j.at, j.till, j.seen, j.bids = 1, id, c, text, price, time() - 120, time() + 1500, GetTime(), {}
@@ -81,7 +84,7 @@ local function market(code, recipe)
     end
     job("Demo Elric", "PALADIN", code, recipe, "I have the mats", 25000, { "Demo Alden", "PRIEST", 22000 }, { "Demo Brisa", "MAGE", 19500 })
     job("Demo Fenna", "HUNTER", "lo", 0, "Three lockboxes", 0)
-    E.Fire("MARKET")
+    E.Fire("MARKET"); E.Fire("PLACES")
 end
 
 -- How the made-up players answer
@@ -110,7 +113,7 @@ function X.Bid(job, mine)
     if job.fought then return end
     job.fought = true
     E.After(5, function()
-        local under = E.Market.Under(mine.price)
+        local under = E.Market.Under(mine.price, E.Market.Floor(job))
         if not under or not E.Market.jobs[job.key] or job.bids[mine.key] ~= mine then return end
         E.Fire("OUTBID", job, bidOn(job, "Demo Alden", "PRIEST", under))
     end)

@@ -183,9 +183,14 @@ function E.FullName(name)
     return front .. " " .. rest
 end
 
+-- A letter outside a to z is several bytes. On some systems %s and %c take one of
+-- those for a space (the second half of a Russian "Р"), so the bytes are named here.
+local BLANK, CONTROL = "[ \t-\r]+", "[|%z\1-\31\127]"
+E.NAME = 90               -- bytes in a full name: two times 12 letters of up to 3, and some room
+
 function E.Key(name)
     name = E.FullName(name)
-    return name and name:lower():gsub("%s+", " ") or nil
+    return name and name:lower():gsub(BLANK, " ") or nil
 end
 
 function E.UnitFullName(unit)
@@ -197,7 +202,7 @@ end
 
 -- A name from a key, for players of whom only the key was kept: "ann lee" is Ann Lee
 function E.NameOf(key)
-    return (key:gsub("%f[^%s%z]%l", string.upper))
+    return (key:gsub("%f[^ %z][a-z]", string.upper))
 end
 
 function E.MyKey()
@@ -233,7 +238,7 @@ end
 
 -- Other players' text is only shown or sent through this: no escape codes
 function E.Clean(v, limit)
-    v = tostring(v == nil and "" or v):gsub("[|%c]", " "):gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "")
+    v = tostring(v == nil and "" or v):gsub(CONTROL, " "):gsub(BLANK, " "):gsub("^ ", ""):gsub(" $", "")
     if #v > limit then
         v = v:sub(1, limit):gsub("[\192-\255][\128-\191]*$", function(tail)      -- no half letter at the end
             local b = tail:byte()
@@ -354,6 +359,9 @@ local DEFAULTS = {
     jobPopups = true,         -- pop up posted jobs I can do, and lower bids than mine
     talk = true,              -- the whisper window comes back when a customer writes
     zone = true,              -- show my zone on the market
+    onMap = true,             -- others see my place on their map while I'm open
+    mapPins = true,           -- show others on my world map
+    miniPins = true,          -- and on my minimap
     offerBar = true,          -- the small bar with Advertise while open
     haveMats = true,          -- the last choice on a request: I bring the materials
     link = true,              -- put my clickable recipe list in the advert
@@ -455,6 +463,7 @@ function E.InitDB()
         orders = {},          -- services I asked others for
         bids = {},            -- [customer key] = my bid on their job
         given = {},           -- ["s:key" or "b:key"] = { stars, at }: ratings I gave
+        meet = { come = false, fee = 0 },      -- where I meet customers (Places.lua)
     })
     E.char = db.chars[key]
     for _, o in pairs(E.char.offer) do o.items = o.items or {} end

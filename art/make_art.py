@@ -52,7 +52,7 @@ def glyph(name, px, width=2):
 
 ICONS = ['briefcase', 'store', 'coins', 'settings', 'x', 'check', 'user-plus', 'chevrons-up-down',
          'megaphone', 'clock', 'handshake', 'tag', 'inbox', 'arrow-left-right', 'message-circle', 'hourglass',
-         'hammer', 'wrench', 'key-round', 'scroll-text', 'gavel', 'star', 'arrow-left', 'plus', 'bug', 'pencil', 'chevron-down', 'chevron-up', 'refresh-cw']
+         'hammer', 'wrench', 'key-round', 'scroll-text', 'gavel', 'star', 'arrow-left', 'plus', 'bug', 'pencil', 'chevron-down', 'chevron-up', 'refresh-cw', 'map-pin']
 sheet = Image.new('L', (256, 256), 0)
 for i, n in enumerate(ICONS): sheet.paste(glyph(n, 28), (i % 8 * 32 + 2, i // 8 * 32 + 2))
 save(sheet, 'icons')
@@ -99,3 +99,35 @@ def coloured(round_):
     else: d.rectangle((0, 0, N-1, N-1), outline=(12, 9, 6), width=8); d.rectangle((8, 8, N-9, N-9), outline=(196, 146, 70), width=6)
     return im.resize((64, 64), Image.LANCZOS)
 coloured(False).save(f'{OUT}/Icon.tga'); coloured(True).save(f'{OUT}/Minimap.tga')
+
+# map pins, in colour: four by four cells of 64. A dark diamond in a double gold edge, like the
+# emblem, with the picture of a service. The order is PINS in MapPins.lua. The last one is the light behind a pin.
+PINS = [('wand-sparkles', (150, 110, 235)), ('scissors', (225, 130, 175)), ('key-round', (205, 190, 120)), ('anvil', (150, 165, 185)),
+        ('backpack', (190, 130, 80)), ('flask-conical', (95, 195, 125)), ('cog', (215, 165, 80)), ('flame', (240, 125, 65)),
+        ('cooking-pot', (220, 105, 90)), ('bandage', (235, 215, 190)), ('door-open', (85, 165, 240)), ('footprints', (90, 205, 225)),
+        ('users', (165, 95, 205)), ('glass-water', (110, 205, 240)), ('store', (240, 200, 105))]
+def pin(name, tint):
+    k = 8; W = 64 * k; c = W / 2; yy, xx = np.mgrid[0:W, 0:W].astype(float)
+    far = (np.abs(xx - c) + np.abs(yy - c)) / k                # how far out, in the shape of a diamond
+    def inside(r): return np.clip((r - far) * k / 1.5 + .5, 0, 1)[..., None]
+    up = (yy / W)[..., None]
+    gold = np.array([255, 226, 150.]) * (1 - up) + np.array([188, 132, 56.]) * up
+    fill = np.array([34, 27, 20.]) + np.array(tint, float) * (.9 * np.clip(1 - far / 30, 0, 1)[..., None] ** 1.1)
+    rgb = np.zeros((W, W, 3)); a = inside(31) * .95            # a dark line around it, for light maps
+    for r, colour in ((29.5, gold), (26.7, np.array([20, 15, 11.])), (25.4, gold * .72), (24.4, fill)):
+        m = inside(r); rgb = rgb * (1 - m) + colour * m
+    svg = open(f'{HERE}/svg/{name}.svg').read().replace('currentColor', '#fff').replace('stroke-width="2"', 'stroke-width="2.4"')
+    g = 25 * k; mask = Image.new('L', (W, W), 0)
+    mask.paste(Image.open(io.BytesIO(cairosvg.svg2png(svg.encode(), output_width=g, output_height=g))).split()[3], (int(c - g / 2), int(c - g / 2)))
+    dark = np.asarray(mask.filter(ImageFilter.GaussianBlur(1.6 * k)), float)[..., None] / 255
+    rgb = rgb * (1 - .75 * np.clip(dark * 1.6, 0, 1))
+    m = np.asarray(mask, float)[..., None] / 255
+    rgb = rgb * (1 - m) + np.array([255, 246, 226.]) * m
+    out = np.concatenate([rgb, a * 255], -1).clip(0, 255).astype('uint8')
+    return Image.fromarray(out).resize((64, 64), Image.LANCZOS)
+sheet = Image.new('RGBA', (256, 256), (0, 0, 0, 0))
+for i, (n, tint) in enumerate(PINS): sheet.paste(pin(n, tint), (i % 4 * 64, i // 4 * 64))
+yy, xx = np.mgrid[0:64, 0:64].astype(float); far = np.abs(xx - 31.5) + np.abs(yy - 31.5)
+k = np.where(far < 20, 1, np.clip(1 - (far - 20) / 11.5, 0, 1)) ** 1.5
+halo = Image.new('RGBA', (64, 64), (255, 255, 255, 0)); halo.putalpha(Image.fromarray((255 * k).astype('uint8')))
+sheet.paste(halo, (192, 192)); sheet.save(f'{OUT}/pins.tga')

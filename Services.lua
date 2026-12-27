@@ -241,12 +241,24 @@ function S.Switch(code, id, on) item(code, id).on = on end
 -- nil: no price of its own any more, the one of the whole service counts again
 function S.SetPrice(code, id, copper) item(code, id).price = copper end
 
+-- The least a stack of conjured food or water costs, so that nobody spoils the
+-- market: three stacks for 1 gold. Prices of this service are
+-- for one stack. 0 where there is no such limit.
+local FLOOR = { fw = 3334 }
+function S.Floor(code) return FLOOR[code] or 0 end
+function S.ByStack(code) return code == "fw" end
+function S.Stacks(n) return n == 1 and "1 stack" or n .. " stacks" end
+-- What the player reads when a price is too low
+function S.FloorText(code)
+    return ("%s costs at least %s a stack, which is 3 stacks for 1g."):format(S.byCode[code].name, E.Money(S.Floor(code)))
+end
+
 -- Its own price, else the one for the whole service. 0 is a tip.
 function S.Price(code, id)
     local o = E.char.offer[code]
-    if not o then return 0 end
+    if not o then return S.Floor(code) end
     local it = o.items[id or 0]
-    return it and it.price or o.price or 0
+    return math.max(it and it.price or o.price or 0, S.Floor(code))
 end
 
 -- What to call a thing: an enchant by what it gives, a craft by the item it makes

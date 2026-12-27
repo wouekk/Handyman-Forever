@@ -164,7 +164,7 @@ E.On("LEAD", function(row, new)
     B.Popup({
         head = row.won and ("You won: " .. row.name .. " picked your bid")
             or row.whisper and (row.name .. " whispered you") or ("%s wants %s"):format(row.name, row.guess or S.byCode[row.code].name:lower()),
-        line = (row.won and E.Money(row.price) .. ". " or "") .. (row.text ~= "" and row.text or row.market and "Asked on the live market." or ""),
+        line = (row.won and E.Money(row.price) .. ". " or "") .. (J.Where(row) and J.Where(row) .. " " or "") .. (row.text ~= "" and row.text or row.market and "Asked on the live market." or ""),
         icon = J.Icon(row), row = row, key = row.key, id = (row.won and "won " or "lead ") .. row.id, must = row.won,
         valid = function() return E.Reader.wanted[row.id] ~= nil end,
         yes = "Reply", onYes = function() J.Reply(E.Reader.wanted[row.id] or row) end,
@@ -186,7 +186,7 @@ end
 -- Somebody went under my bid
 E.On("OUTBID", function(job, bid)
     if not E.P.jobPopups then return end
-    local mine = E.Market.Under(bid.price)
+    local mine = E.Market.Under(bid.price, E.Market.Floor(job))
     if not mine then return end
     B.Popup({
         head = bid.name .. " bid lower: " .. E.Money(bid.price), key = bid.key, id = "outbid " .. job.key,
@@ -382,6 +382,7 @@ local function build()
     end))
     bar.swap:SetPoint("RIGHT", bar.close, "LEFT", -2, 0)
 
+    bar.guide = T.IconButton(bar.body, "pin", 24, act(function(j) if j.come then E.Places.Guide(j.come) end end), "Mark on your map where they wait.")
     bar.invite = T.IconButton(bar.body, "addplayer", 24, act(J.Invite), "Invite them to your group.")
     bar.invite:SetPoint("RIGHT", bar.swap, "LEFT", -2, 0)
     -- which customer comes first is my choice
@@ -462,10 +463,12 @@ local function refresh()
     bar.tip:SetText(job.unclear and "Ask what they need, then pick the service with the arrows above." or TIPS[job.code] or "Craft it with their materials, then trade it over.")
     local spell, label = B.CastFor(job)
     bar.invite:SetShown(not job.demo and not E.InGroupWith(job.key))
+    bar.guide:SetShown(job.come ~= nil and job.come.x ~= nil)
+    if job.come and not job.unclear then bar.tip:SetText(J.Where(job) .. " They wait there in an inn or city.") end
     bar.swap:SetShown(job.unclear or #S.Offered() > 1 or job.code == "tp")
     -- the row of small buttons closes up, and the title takes the room that is left
     local left, room = bar.close, BAR - 68 - 40
-    for _, b in ipairs({ bar.swap, bar.invite, bar.turn }) do
+    for _, b in ipairs({ bar.swap, bar.invite, bar.guide, bar.turn }) do
         if b == bar.turn then b:SetShown(#J.List() > 1) end
         if b:IsShown() then
             b:ClearAllPoints()

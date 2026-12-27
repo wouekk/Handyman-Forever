@@ -123,12 +123,18 @@ end
 local function add(o)
     local job = {
         key = o.key, addr = o.addr, name = o.name, class = o.class, code = o.code, what = o.guess, recipe = o.recipe, recipes = o.recipes, text = o.text or "",
-        price = o.price or S.Price(o.code, o.recipe), market = o.market, at = time(), paid = 0, demo = o.demo, unclear = o.unclear,
+        come = o.come, price = o.price or S.Price(o.code, o.recipe), market = o.market, at = time(), paid = 0, demo = o.demo, unclear = o.unclear,
     }
     table.insert(E.char.jobs, job)
     J.HearPlace(job, job.text, true)
     changed()
     return job
+end
+
+-- Where they wait for me, when I said that I come to them
+function J.Where(d)
+    if not d.come then return nil end
+    return "Go to them: " .. (E.Places.Name(d.come) or "ask them where they are") .. "."
 end
 
 -- What they want, in words, and its picture
@@ -141,6 +147,7 @@ local function merge(job, row)
     job.wish, job.step, job.dest, job.there, job.unclear = nil, nil, nil, nil, row.unclear
     job.code, job.what, job.recipe, job.recipes, job.text = row.code, row.guess, row.recipe, row.recipes, row.text or ""
     job.price, job.market = row.price or S.Price(row.code, row.recipe), row.market
+    job.come = row.come
     job.addr, job.class = row.addr or job.addr, row.class or job.class
     J.HearPlace(job, job.text, true)
     changed()

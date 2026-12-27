@@ -5,7 +5,7 @@
 -------------------------------------------------------------------------------
 local _, ns = ...
 local E = ns.E
-local T, S, O, J, R = E.Theme, E.Services, E.Offer, E.Jobs, E.Reader
+local T, S, O, J, R, L = E.Theme, E.Services, E.Offer, E.Jobs, E.Reader, E.Places
 
 local UI = {}
 E.UI = UI
@@ -101,7 +101,7 @@ local function fillCustomer(r, it)
     r.icon:SetTexture(J.Icon(d))
     r.name:SetText(("|cff%s%s|r  %s"):format(E.ClassHex(d.class), d.name, J.What(d)))
     if job then
-        r.sub:SetText(d.paid > 0 and ("|cfff0c869Paid " .. E.Money(d.paid) .. "|r") or ("Taken, " .. (d.unclear and "no price yet" or d.price > 0 and E.Money(d.price) or "for a tip")))
+        r.sub:SetText(d.paid > 0 and ("|cfff0c869Paid " .. E.Money(d.paid) .. "|r") or d.come and J.Where(d) or ("Taken, " .. (d.unclear and "no price yet" or d.price > 0 and E.Money(d.price) or "for a tip")))
         r.yes:SetLabel("Done")
         r.f1, r.f2 = function() J.Done(d) end, function() J.Drop(d) end
     else
@@ -109,6 +109,21 @@ local function fillCustomer(r, it)
         r.yes:SetLabel("Reply")
         r.f1, r.f2 = function() J.Reply(d) end, function() R.Drop(d) end
     end
+end
+
+-- Where I meet customers: with me, or at a place I pick
+local function spotMenu()
+    local spot, out = L.Spot(), {}
+    out[1] = { label = "Where I am", note = "moves with you", on = spot == nil, tip = E.P.onMap and "Players see where you are while you are open for work."
+        or "You are not shown on the map (Settings). Players only see your zone.", click = function() L.SetSpot(nil) end }
+    if spot then out[2] = { label = L.Name(spot) or "Your meeting point", on = true, click = function() end } end
+    local _, x = L.Here()
+    out[#out + 1] = { label = "This spot", note = L.HereName(), on = false, dead = not x, tip = "Customers meet you at the spot where you stand now.", click = L.SetHere }
+    local pin = L.MapPin()
+    out[#out + 1] = { label = "My map pin", note = pin and L.ZoneName(pin.map) or "none", on = false, dead = not pin,
+        tip = pin and "Customers meet you at the pin you put on the world map." or "Put a pin on the world map first.",
+        click = function() local at = L.MapPin(); if at then L.SetSpot(at) end end }
+    return out
 end
 
 local function buildWork(page)
@@ -153,18 +168,48 @@ local function buildWork(page)
     work.time:SetPoint("BOTTOMLEFT", 6, 1)
     T.OnAccent(function(r, g, b) work.time:SetVertexColor(r, g, b, 0.9) end)
 
+    local meet = T.Card(page)
+    meet:SetPoint("TOPLEFT", 0, -160); meet:SetPoint("TOPRIGHT", 0, -160)
+    meet:SetHeight(50)
+    T.Glyph(meet, "pin", 18, "dim"):SetPoint("LEFT", 18, 0)
+    local ml = T.Text(meet, "strong")
+    ml:SetPoint("LEFT", 44, 0)
+    ml:SetText("Meet at")
+    work.spot = T.Drop(meet, 28, spotMenu)
+    work.spot:SetPoint("LEFT", ml, "RIGHT", 10, 0)
+    T.Tip(work.spot, function(_, t) T.TipLine(t, "Where customers find you. It shows in your offer on the market and on the map.", "text", true) end)
+    work.fee = T.Field(meet, 76, 28, "free")
+    work.fee:SetPoint("RIGHT", -14, 0)
+    work.fee:SetJustifyH("RIGHT")
+    work.fee.hint:SetJustifyH("RIGHT")
+    work.fee:SetMaxLetters(14)
+    T.Color(work.fee, "gold")
+    work.fee:OnDone(function(text)
+        if text == work.fee.was then return end
+        local v = E.ParseMoney(text)
+        if v then L.SetFee(v) else E.Print("Write a price like 1g 50s or 50s, or leave it empty.") end
+        UI.Refresh()
+    end)
+    T.Tip(work.fee, function(_, t) T.TipLine(t, "What you ask for the way, on top of the service.", "text", true) end)
+    work.come = T.Switch(meet, function() return L.Fee() ~= nil end, function(v) L.SetCome(v); UI.Refresh() end)
+    work.come:SetPoint("RIGHT", -100, 0)
+    T.Tip(work.come, function(_, t) T.TipLine(t, "On: customers can also ask you to come to them. They have to wait in an inn or a city.", "text", true) end)
+    work.comeText = T.Text(meet, "strong", "text", "RIGHT")
+    work.comeText:SetPoint("RIGHT", work.come, "LEFT", -10, 0)
+    work.comeText:SetText("I come to you")
+
     local h = T.Text(page, "head")
-    h:SetPoint("TOPLEFT", 2, -170)
+    h:SetPoint("TOPLEFT", 2, -230)
     h:SetText("Customers")
     work.count = T.Text(page, "sub", "faint")
     work.count:SetPoint("LEFT", h, "RIGHT", 8, 0)
     local tgt = T.Button(page, "Add my target", nil, 26, J.TakeTarget, "quiet", "addplayer")
-    tgt:SetPoint("TOPRIGHT", 0, -165)
+    tgt:SetPoint("TOPRIGHT", 0, -225)
     T.Tip(tgt, function(_, t) T.TipLine(t, "Start a job for the player you have targeted.", "text", true) end)
 
     work.list = T.List(page, 54, customerRow, fillCustomer, function(it) return it.id, it.job and "job" or it.lead.won end)
     work.list.settled = UI.Refresh
-    work.list:SetPoint("TOPLEFT", 0, -197)
+    work.list:SetPoint("TOPLEFT", 0, -257)
     work.list:SetPoint("BOTTOMRIGHT", 0, 0)
     work.empty = CreateFrame("Frame", nil, work.list)
     work.empty:SetSize(360, 120)
@@ -219,8 +264,23 @@ local function refreshHero()
     work.place:SetLabel(O.PlaceNames())
 end
 
+local function refreshMeet()
+    local spot, fee = L.Spot(), L.Fee()
+    work.spot:SetLabel(spot and (L.Name(spot) or "Your meeting point") or "Where I am")
+    T.Within(work.spot.text, 124)
+    work.spot:SetWidth(math.min(170, math.ceil(work.spot.text:GetStringWidth()) + 46))
+    work.come:Refresh()
+    work.fee:SetShown(fee ~= nil)
+    work.come:SetPoint("RIGHT", fee and -100 or -14, 0)
+    if fee and not work.fee:HasFocus() then
+        work.fee.was = fee > 0 and E.Money(fee) or ""
+        work.fee:SetText(work.fee.was)
+    end
+end
+
 local function refreshWork()
     refreshHero()
+    refreshMeet()
     local rows = UI.Rows()
     work.list:SetItems(rows, UI.live)
     work.count:SetText(#rows > 0 and #rows or "")
@@ -425,9 +485,12 @@ local function buildSettings(page)
     end
 
     group("Live market")
-    switch("Join the live market", "Shares your name, class, zone, offers, requests, bids and stars with its users.", "market", function(v) E.Fire("SWITCH_MARKET", v) end)
+    switch("Join the live market", "Shares your name, class, zone, offers, requests, bids, stars and place with its users.", "market", function(v) E.Fire("SWITCH_MARKET", v) end)
     switch("Pop up new requests and lower bids", "Requests you can do, and players who bid under you.", "jobPopups")
-    switch("Show my zone", nil, "zone")
+    switch("Show my zone", nil, "zone", function() E.Fire("PLACE") end)
+    switch("Show me on the map", "Where you are, or your meeting point, only while you are open for work.", "onMap", function() E.Fire("PLACE") end)
+    switch("Show others on the world map", "Players who offer something. A click opens their offers.", "mapPins", function() E.Fire("OPTIONS_CHANGED") end)
+    switch("Show others on the minimap", nil, "miniPins", function() E.Fire("OPTIONS_CHANGED") end)
     switch("Let others rate me", "When off, other Handyman users drop your stars and can't give new ones.", "rated", function() E.Fire("SWITCH_RATED") end)
     switch("Whisper window", "Comes back by itself when a customer writes to you again.", "talk")
 
@@ -584,7 +647,7 @@ end
 
 local function build()
     win = T.Window({ name = "Handyman_Window", width = W, height = H, store = E.P.window, escape = true })
-    win:HookScript("OnHide", function() UI.Stretch(0) end)
+    win:HookScript("OnHide", function() UI.Stretch(0); win:SetFrameStrata("MEDIUM") end)
     buildSide()
     local head = CreateFrame("Frame", nil, win.body)
     head:SetPoint("TOPLEFT", SIDE, 0); head:SetPoint("TOPRIGHT")
@@ -633,6 +696,13 @@ function UI.Stretch(by)
     end
     win:SetHeight(H + by)
     if by == 0 then T.SavePosition(win, store) end          -- moved while it was tall
+end
+
+-- In front of the world map, until it closes
+function UI.Raise()
+    if not win then return end
+    win:SetFrameStrata("DIALOG")
+    win:Raise()
 end
 
 function UI.SetSub(text) win.sub:SetText(text) end

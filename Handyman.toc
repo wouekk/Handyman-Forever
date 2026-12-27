@@ -2,8 +2,8 @@
 ## Title: |cfff0c869Handy|rman
 ## Notes: A live market for player services: see who enchants, crafts, picks locks or opens portals and for how much, request services, bid lower, and rate each other.
 ## Author: Marcin W
-## Version: 0.17.0
-## OptionalDeps: EllesmereUI
+## Version: 0.18.0
+## OptionalDeps: EllesmereUI, OpenMap
 ## SavedVariables: HandymanDB
 ## IconTexture: Interface\AddOns\Handyman\Media\Icon
 ## Category: Professions
@@ -13,6 +13,7 @@ Theme.lua
 Enchants.lua
 Services.lua
 Net.lua
+Places.lua
 Stars.lua
 Market.lua
 ChatReader.lua
@@ -26,4 +27,5 @@ ServicesPage.lua
 UI.lua
 Report.lua
 MinimapButton.lua
+MapPins.lua
 TestMode.lua
