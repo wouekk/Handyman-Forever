@@ -13,169 +13,334 @@ E.Reader = R
 
 R.KEEP = 900          -- seconds a line stays listed
 R.MAX = 60
-R.wanted = {}         -- [key/code] = { key, addr, name, class, code, text, at, whisper }
+R.SKIP = 900          -- seconds a player I skipped stays away with the same wish in chat
+R.wanted = {}         -- [key/code] = { key, addr, name, class, code, text, at, whisper }; one table per wish, changed in place
 
 -------------------------------------------------------------------------------
---  Words
+--  Words. All of them as S.Flat writes them: small, without accents. The
+--  service words themselves are in Services.lua.
 -------------------------------------------------------------------------------
-local WORDS = {
-    en = "enchanter enchanters enchanting enchant enchants chant chants chanter ench",
-    ta = "tailor tailors tailoring",
-    lo = "lockpick lockpicks lockpicking lockpicker lockpickers lockpicked locksmith",
-    bs = "blacksmith blacksmiths blacksmithing bs",
-    lw = "leatherworker leatherworkers leatherworking lw",
-    al = "alchemist alchemists alchemy alch transmute transmutes xmute xmutes",
-    eg = "engineer engineers engineering engi",
-    sm = "smelt smelter smelting smelts",
-    ck = "cook cooks cooking chef",
-    po = "portal portals port ports",
-    su = "summon summons summoning",
-}
+local set, WORD = S.Set, S.WORD
+-- Several words that are one: { service, phrase, craft = the work and not the person }
 local PHRASES = {
-    { "lo", "lock pick" }, { "lo", "pick lock" }, { "lo", "pick locks" }, { "lo", "pick my lock" },
-    { "fa", "first aid" }, { "fw", "mage food" }, { "fw", "mage water" }, { "fw", "food and water" },
-    { "fw", "food water" }, { "fw", "water and food" }, { "fw", "conjured food" }, { "fw", "conjured water" },
-    { "fw", "conjure water" }, { "fw", "conjure food" },
+    { "lo", "lock pick" }, { "lo", "lock picking" }, { "lo", "pick lock" }, { "lo", "pick locks" }, { "lo", "pick my lock" },
+    { "fa", "first aid", true },
+    { "fw", "mage food" }, { "fw", "mage water" }, { "fw", "food and water" }, { "fw", "food water" }, { "fw", "water and food" },
+    { "fw", "conjured food" }, { "fw", "conjured water" }, { "fw", "conjure water" }, { "fw", "conjure food" },
 }
-local TRAVEL = { tp = "po", teleport = "po" }          -- in whispers only
-local WORD = {}
-for code, list in pairs(WORDS) do for w in list:gmatch("%S+") do WORD[w] = code end end
+local TRAVEL = set("tp teleport teleports")            -- in chat only with a city to go to
+local BUY = set([[wtb w2b lf iso need needs needing needed wanted buying want paying pay looking lfs]])
+local SELL = set([[wts selling lfw offering offer sell wtsell w2s providing]])
+-- these ask too, but only where nothing else says who wants what
+local ASK = set("anyone any someone anybody somebody tipping")
+local GROUP = set("lfm lfg recruiting recruit recruits recruitment raiders members")
+-- raid talk, unless the service is what they ask for: "LF port to IF for raid"
+local PARTY = set("tank tanks healer healers heals dps guild raid raids dungeon dungeons boost boosts")
 
-local function set(list)
-    local t = {}
-    for w in list:gmatch("%S+") do t[w] = true end
-    return t
-end
-local BUY = set("wtb lf iso need needs needing buying anyone any someone want paying looking lfs")
-local SELL = set("wts selling lfw offering offer sell wtsell w2s providing")
-local GROUP = set("lfm lf1m lf2m lf3m lf4m lfg tank healer heals dps recruiting recruit guild raid dungeon boost")
--- after a service word these make it goods, not a service
-local GOODS = set("mats mat materials rod rods recipe recipes formula pattern patterns plans schematic schematics dust trainer trainers leveling levelling quest book manual bag bags")
+-- The one who does it. "LF enchanter, mats ready" is a customer, "WTS enchanting mats" sells dust.
+local PERSON = set([[enchanter enchanters chanter chanters disenchanter disenchanters tailor tailors lockpicker lockpickers locksmith
+    blacksmith blacksmiths leatherworker leatherworkers alchemist alchemists engineer engineers smelter cook cooks chef hmlw]])
+-- a person where somebody asks for one, else the craft
+local EITHER = set("ench alch bs smith lw engi")
+local LEAD = set("lf lfs wtb w2b need needs iso")
+local LEAD_A = set("a an any the good for")
+-- after or before a craft these make it goods, not a service
+local MATS = set("mats mat materials")
+local READY = set("ready provided supplied in on with here have available included are")
+local PLANS = set("recipe recipes formula formulas pattern patterns plans plan schematic schematics")
+local GOODS = set("rod rods dust shard shards bag bags supplies stuff leveling levelling")
+local LESSON = set("trainer trainers quest quests book books manual manuals")
+local LEVEL = set("leveling levelling lvling level lvl skilling my")
+local WHO = set("someone anyone somebody anybody rogue mage guy person player crafter up available looking lf paying pay tipping")
+local WISH = set("need needs want wants trying try have how going gotta got")
+local VERB = set("cook smelt summon transmute enchant")
+local PORT_PLACE = set("menethil theramore ratchet bay booty")
+local STONE = set("ready the boss quest quests stone at available avail provided")
+local MONEY = set("g gold gs s silver")
 
-local function flat(text)
-    return " " .. text:lower():gsub("[^%w\128-\255]+", " ") .. " "
+-- Is there an amount of gold at word i: "10g", "5 gold"
+local function money(words, i)
+    local w = words[i] or ""
+    return w:find("^%d+[gs]$") ~= nil or w:find("^%d+$") ~= nil and MONEY[words[i + 1] or ""] or false
 end
 
 -- Splits a chat line into its own words and the service its craft links name.
--- Item links are taken out: "WTS [Enchanting Rod]" sells an item.
-local function strip(text)
-    local linkCode, craft
+-- Item links are taken out: "WTS [Enchanting Rod]" sells an item. mark: leave a
+-- word where a craft link was. Returns the text, the service, the craft, its recipe id.
+local function strip(text, mark)
+    local linkCode, craft, recipe
     text = text:gsub("|H(%a+):([^|]*)|h%[?(.-)%]?|h", function(kind, data, name)
-        if kind == "enchant" then
+        local code
+        if kind == "enchant" then                    -- how the game links any recipe
+            local id = tonumber(data:match("^%d+"))
+            local before = name:match("^([^:]+): ")
             craft = name:gsub("^[^:]+: ", "")
-            if name:lower():find("^enchant") or name:lower():find("enchanting") then linkCode = linkCode or "en" end
-            return " "
+            code = id and S.CodeOf(id)
+            if not code and before then
+                before = S.Fold(before)
+                for _, s in ipairs(S.list) do
+                    if s.line and (before == S.Fold(s.name) or before == S.Fold(S.SpellName(s.cast))) then code = s.code break end
+                end
+            end
+            if not code and (name:lower():find("^enchant") or name:lower():find("enchanting")) then code = "en" end
+            if code then recipe = recipe or id end
+            name = ""
         elseif kind == "trade" then
             local line = tonumber(data:match(":(%d+)$"))
-            linkCode = linkCode or (line and S.byLine[line] and S.byLine[line].code)
-            return " " .. name .. " "
-        elseif kind == "spell" then
-            return " " .. name .. " "
+            code = line and S.byLine[line] and S.byLine[line].code
+        elseif kind ~= "spell" then
+            -- "WTS [Plans: Lionheart Helm] blacksmithing" is goods too
+            local first = mark and S.Flat(name):match("^ (%S+)")
+            name = first and PLANS[first] and "plans" or ""
         end
-        return " "
+        linkCode = linkCode or code
+        return " " .. (mark and code and "hl" .. code .. " " or "") .. name .. " "
     end)
     text = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|c[%w_]+:", ""):gsub("|[rR]", ""):gsub("|T.-|t", ""):gsub("|A.-|a", "")
-    return text, linkCode, craft
+    return text, linkCode, craft, recipe
 end
 
 -- The localized profession names of this client count too
 local function localWords()
     for _, s in ipairs(S.list) do
         local n = s.line and S.SpellName(s.cast)
-        n = n and n:lower()
-        if n and not n:find("%s") and not WORD[n] then WORD[n] = s.code end
+        n = n and S.Flat(n):match("^ (.-) $")
+        if n and n:find(" ") then PHRASES[#PHRASES + 1] = { s.code, n, true }
+        elseif n and not WORD[n] then WORD[n] = s.code end
     end
 end
 
+-- "first aid" becomes one word, "hcfa" for the craft and "hmlw" for a person
+local function split(text)
+    local low, words = S.Flat(text), {}
+    for _, p in ipairs(PHRASES) do
+        if low:find(" " .. p[2] .. " ", 1, true) then low = low:gsub(" " .. p[2] .. " ", (p[3] and " hc" or " hm") .. p[1] .. " ") end
+    end
+    for w in low:gmatch("%S+") do words[#words + 1] = w end
+    return words, low
+end
+
+local function serviceWord(w)
+    return WORD[w] or #w == 4 and S.byCode[w:sub(3)] and (w:match("^h[lcm]") and w:sub(3)) or nil
+end
+
+-- Does word i really name a service, or is it goods, a quest, a harbour ...?
+local function counts(words, i, code)
+    local w, prev, nxt = words[i], words[i - 1] or "", words[i + 1] or ""
+    if w:find("^hl") then return true end
+    local before = words[i - 2] or ""
+    local asked = LEAD[prev] or LEAD_A[prev] and (LEAD[before] or before == "for" or prev == "any") or false
+    if w == "bs" then                                -- "this patch is bs"
+        if not (LEAD[prev] or prev == "wts" or prev == "a" and LEAD[before] or nxt == "lfw") then return false end
+    elseif w == "smith" or w == "summ" then
+        if not (asked or prev == "a" or prev == "an") then return false end
+    end
+    if LESSON[nxt] then return false end
+    local craft = S.byCode[code].line ~= nil and code ~= "lo" or code == "fw"
+    local person = PERSON[w] or EITHER[w] and asked
+    if MATS[nxt] then
+        if not PERSON[w] and not (asked and READY[words[i + 2] or ""]) then return false end
+    elseif PLANS[nxt] then
+        if not (person and asked) then return false end
+    elseif GOODS[nxt] and not person then
+        return false
+    end
+    -- what came before it, up to the word that says buy or sell
+    local plans
+    for j = i - 1, 1, -1 do
+        if BUY[words[j]] or SELL[words[j]] then break end
+        plans = plans or PLANS[words[j]]
+    end
+    if craft and plans and (prev == "for" or not person) then return false end
+    if craft and not person then
+        if LEVEL[prev] then return false end
+        if prev == "for" and before ~= "" and not (WHO[before] or MONEY[before] or before:find("^%d+[gs]$")) then return false end
+    end
+    if VERB[w] and prev == "to" and WISH[before] then return false end
+    if code == "po" then
+        if PORT_PLACE[prev] or nxt == "of" then return false end
+    elseif code == "su" then
+        if STONE[nxt] or nxt == "quest" then return false end
+        if w == "summon" and (prev == "to" or prev == "help" or prev == "we" or prev == "me") and nxt ~= "me" and nxt ~= "us" and nxt ~= "to" then return false end
+        if (prev == "have" or prev == "got") and not ASK[before] then return false end
+    end
+    return true
+end
+
+-- Every word of the line that names a service: { { at, code } ... }
+local function hits(words, text, whisper)
+    local out = {}
+    for i, w in ipairs(words) do
+        local code = serviceWord(w)
+        if code then
+            if counts(words, i, code) then out[#out + 1] = { at = i, code = code } end
+        elseif TRAVEL[w] and (whisper or S.City(text)) then
+            out[#out + 1] = { at = i, code = "po" }
+        end
+    end
+    if #out > 0 then return out end
+    -- boxes and conjured things: only with a word for who does it, or for opening them
+    local box, mage, rogue, open, eat
+    for i, w in ipairs(words) do
+        if w:find("^lockbox") or w:find("^junkbox") then box = i; open = open or whisper
+        elseif w == "box" or w == "boxes" then
+            box = box or i
+            open = open or words[i - 1] == "locked" and whisper
+        elseif w == "mage" or w == "mages" then mage = i
+        elseif w == "rogue" or w == "rogues" then rogue = i
+        elseif w == "open" or w == "opened" or w == "opening" or w == "unlock" or w == "unlocked" or w == "unlocking" or w == "pick" or w == "picked" then open = i
+        elseif w == "water" or w == "food" then eat = eat or i end
+    end
+    if box and (words[box]:find("^box") and words[box - 1] ~= "locked" and rogue and open or not words[box]:find("^box") and (rogue or open)
+        or words[box - 1] == "locked" and (rogue or open)) then
+        out[1] = { at = box, code = "lo" }
+    elseif mage and eat then
+        out[1] = { at = eat, code = "fw" }
+    end
+    return out
+end
+
+-- What the word at i says about who wants what: "buy", "sell" or nil
+local function sideOf(words, i)
+    local w, nxt = words[i], words[i + 1] or ""
+    if w == "looking" or w == "lf" or w == "need" then
+        local after = w == "looking" and nxt == "for" and words[i + 2] or nxt
+        if after == "work" or after == "customers" or after == "clients" then return "sell" end
+    end
+    if (w == "offer" or w == "offering") and money(words, i + 1) then return "buy" end      -- "will offer 10g to an enchanter"
+    if w == "pay" and (nxt == "what" or nxt == "me") then return nil end
+    -- "Anyone need a port?" has one to sell
+    local prev = words[i - 1] or ""
+    if (w == "need" or w == "needs" or w == "needing" or w == "want") and (prev == "anyone" or prev == "anybody" or prev == "someone") then return "sell" end
+    return SELL[w] and "sell" or BUY[w] and "buy" or nil
+end
+
 -------------------------------------------------------------------------------
---  "buy" | "sell", service code, craft name from a link; nil when unsure
+--  "buy" | "sell", service code, craft name and recipe id from a link; nil when unsure
 -------------------------------------------------------------------------------
 function R.Classify(raw)
-    local text, code, craft = strip(raw)
-    local low = flat(text)
-    local words, side, group = {}, nil, false
-    for w in low:gmatch("%S+") do words[#words + 1] = w end
-    for i, w in ipairs(words) do
-        if GROUP[w] then group = true end
-        if not side then
-            if SELL[w] then side = "sell"
-            elseif BUY[w] then side = "buy" end
-        elseif side == "buy" and (w == "wts" or w == "lfw") then
-            side = "sell"        -- "Need a port? WTS portals"
-        end
-        if w == "looking" and words[i + 1] == "for" and words[i + 2] == "work" then side = "sell" end
-        if w == "lf" and words[i + 1] == "work" then side = "sell" end
-    end
-    if low:find(" your mats ", 1, true) or low:find(" ur mats ", 1, true) then side = "sell" end
-    if not side then return nil end
+    local text, _, craft, recipe = strip(raw, true)
+    local words, low = split(text)
+    local found = hits(words, text)
+    if #found == 0 then return nil end
 
-    if not code then
-        for _, p in ipairs(PHRASES) do
-            if low:find(" " .. p[2] .. " ", 1, true) then code = p[1] break end
-        end
+    local sides, party = {}, false
+    for i, w in ipairs(words) do
+        sides[i] = sideOf(words, i)
+        if GROUP[w] or w:find("^lf%d+m?$") then return nil end
+        if w == "more" and (words[i - 1] or ""):find("^%d+$") and (sides[i - 2] == "buy") then return nil end       -- "need 2 more"
+        party = party or PARTY[w]
     end
-    if not code then
-        -- boxes: only with a word for opening them
-        if low:find(" lockbox", 1, true) or low:find(" junkbox", 1, true) or low:find(" locked box", 1, true) then
-            for _, w in ipairs(words) do
-                if w == "open" or w == "opened" or w == "opening" or w == "unlock" or w == "unlocked" or w == "unlocking"
-                    or w == "pick" or w == "picked" or w == "rogue" then code = "lo" break end
+    -- Which side a service is on: the last word before it that says so, else the first after it
+    local function side(i)
+        for j = i - 1, 1, -1 do if sides[j] then return sides[j], j end end
+        for j = i + 1, #words do if sides[j] then return sides[j] end end
+    end
+
+    local h = found[1]
+    if party then            -- raid talk counts only where the service is what they ask for
+        h = nil
+        for _, f in ipairs(found) do
+            for j = f.at - 1, math.max(1, f.at - 4), -1 do
+                if PARTY[words[j]] then break end
+                if (sides[j] or ASK[words[j]]) and not h then h = f end
             end
         end
+        if not h then return nil end
     end
-    if not code then
-        for i, w in ipairs(words) do
-            local c = WORD[w]
-            if c and not GOODS[words[i + 1] or ""] and not (c == "po" and words[i - 1] == "menethil") then
-                code = c
-                break
-            end
+    local what = side(h.at)
+    if what == "buy" then
+        for _, f in ipairs(found) do        -- "Need a port? WTS portals"
+            if f.code == h.code and f.at > h.at and side(f.at) == "sell" then what = "sell" end
         end
+    elseif not what then
+        local asks = false
+        for j = 1, #words do if ASK[words[j]] and (j < h.at or not low:find(" tips ", 1, true)) then asks = asks or j end end
+        local mine = low:find(" your mats ", 1, true) or low:find(" ur mats ", 1, true) or words[h.at - 1] == "free"
+            or low:find(" for tips ", 1, true) or low:find(" tips welcome ", 1, true)
+            or words[h.at + 1] == "here" and not (asks and asks < h.at)
+        what = mine and "sell" or asks and "buy" or nil
     end
-    if not code or group then return nil end
-    return side, code, craft
+    if not what then return nil end
+    return what, h.code, craft, recipe
 end
 
 -------------------------------------------------------------------------------
 --  Listening
 -------------------------------------------------------------------------------
+local skipped = {}           -- [id] = when I pressed Skip
+
+local function forget(id)
+    R.wanted[id] = nil
+    if E.char and E.char.leads then E.char.leads[id] = nil end
+end
+
 local function prune(list)
     local n, oldest, oldKey = 0, math.huge, nil
     for k, e in pairs(list) do
         if time() - e.at > R.KEEP then
-            list[k] = nil
+            forget(k)
         else
             n = n + 1
-            if e.at < oldest then oldest, oldKey = e.at, k end
+            -- customers from the market wait for an answer, so chat lines go first
+            local at = e.at + (e.market and 1e9 or 0)
+            if at < oldest then oldest, oldKey = at, k end
         end
     end
-    if n > R.MAX then list[oldKey] = nil end
+    if n > R.MAX then forget(oldKey) end
+    for id, at in pairs(skipped) do if time() - at > R.SKIP then skipped[id] = nil end end
 end
 
 -- A portal wish goes to the mage who only offers the visit
 local function route(code) return code == "po" and not S.Offers("po") and S.Offers("tp") and "tp" or code end
 
--- The service a whisper is about: a service word, or a recipe of mine it names
+-- Words that ask for something, for whispers without the name of a service
+local ASKS = set([[pls plz please make craft enchant price cost costs]])
+local function asking(words, low)
+    for i, w in ipairs(words) do
+        if ASKS[w] or BUY[w] and w ~= "pay" and w ~= "paying" then return true end
+        if (w == "can" or w == "could" or w == "would" or w == "do") and (words[i + 1] == "you" or words[i + 1] == "u" or words[i + 1] == "ya") then return true end
+    end
+    return low:find(" how much ", 1, true) ~= nil or low:find(" for me ", 1, true) ~= nil
+        or low:find(" you have ", 1, true) ~= nil or low:find(" u have ", 1, true) ~= nil or low:find(" can i get ", 1, true) ~= nil and not low:find(" invite ", 1, true)
+        or low:find(" can i have ", 1, true) ~= nil or low:find(" available ", 1, true) ~= nil and not low:find(" quest ", 1, true)
+end
+
+-- Most whispers are just talk, and recipes are made of everyday words: "my health
+-- is low", "the water boss is up". So a recipe alone has to be asked for, or be
+-- all they wrote; and a stat needs its slot or its number.
+local function wishFor(code, text, words, low)
+    local _, id, sure = S.Guess(code, text)
+    if not id then return false end
+    if #words <= 4 and sure.all then return true end
+    if code == "en" then
+        local e = E.Enchants.byId[id]
+        if e and e.n then return sure.num or sure.slot and asking(words, low) or false end
+        return asking(words, low)
+    end
+    return asking(words, low) and (sure.hits > 1 or sure.long >= 7 or sure.part == 1 or code == "fw") or false
+end
+
+-- The service a whisper is about: a service word, or a recipe of mine it names.
+-- Second: they ask for it, and don't just mention it.
 function R.ServiceIn(text)
-    local plain, code = strip(text)
-    local low = flat(plain)
-    for _, p in ipairs(PHRASES) do
-        if not code and low:find(" " .. p[2] .. " ", 1, true) then code = p[1] end
-    end
-    if not code then
-        for w in low:gmatch("%S+") do code = code or WORD[w] or TRAVEL[w] end
-    end
+    local plain, code = strip(text, true)
+    local words, low = split(plain)
+    local first = hits(words, plain, true)[1]
+    code = first and first.code or code
     -- "can I tp to you": a visit, or a portal? That is for me to ask.
     if code == "po" then
         for w, who in low:gmatch("(%S+) to (%S+)") do
             if (WORD[w] == "po" or TRAVEL[w]) and (who == "you" or who == "u" or who == "me") then return nil end
         end
     end
-    if not code and (low:find("lockbox", 1, true) or low:find("junkbox", 1, true)) then code = "lo" end
     code = route(code)
-    if code then return S.Offers(code) and code or nil end
+    if code then
+        if S.Offers(code) then return code, asking(words, low) end
+        return nil
+    end
     for _, s in ipairs(S.Offered()) do
-        if S.Guess(s.code, plain) then return s.code end
+        if wishFor(s.code, plain, words, low) then return s.code, true end
     end
 end
 
@@ -186,23 +351,51 @@ local function classOf(guid)
     return E.Str(c)
 end
 
-local function add(text, sender, guid, code, craft, whisper, unclear)
+-- What a line says they want: words, the recipe's label, its id. A linked recipe is
+-- exact: one I don't have is not guessed into another one.
+local function wish(text, code)
+    local plain, linked, craft, id = strip(text)
+    local shown = E.Clean(plain, 160)
+    if craft then shown = shown .. " (" .. E.Clean(craft, 80) .. ")" end
+    if id and linked == code then
+        if S.Knows(code, id) then return shown, S.Label(code, id), id, { part = 1 } end
+        return shown
+    end
+    return shown, S.Guess(code, craft and craft .. " " .. plain or plain)
+end
+
+-- Something I can make but switched off is not for me, unless the line also fits
+-- what is on: another rank of that enchant, or a second wish
+local function switchedOff(code, text, recipe, sure)
+    if not recipe or S.IsOn(code, recipe) or S.IsOn(code, 0) then return false end
+    if code == "en" and S.LineOn(recipe) then return false end
+    if sure and sure.part < 0.5 and code ~= "en" then return false end         -- one word of a long name: too unsure to drop them
+    local _, other, how = S.Guess(code, text, true)
+    return not other or how.other and not how.num or false
+end
+
+local function add(text, sender, guid, code, whisper, unclear)
     local key, class = E.Key(sender), classOf(guid)
     local id = key .. "/" .. code
-    local old = R.wanted[id]
-    local plain = E.Clean((strip(text)), 160)
-    if craft then plain = plain .. " (" .. craft .. ")" end
-    local guess, recipe
-    if not unclear then guess, recipe = S.Guess(code, (craft or "") .. " " .. plain) end
-    -- chat that asks for something I can make but switched off is not for me
-    if recipe and not whisper and not S.IsOn(code, recipe) and not S.IsOn(code, 0) then return end
-    local row = {
-        id = id, key = key, addr = sender, name = E.FullName(sender), class = class, code = code, text = plain,
-        at = time(), guess = guess, recipe = recipe, whisper = whisper or (old and old.whisper), unclear = unclear,
-    }
+    local row = R.wanted[id]
+    local shown, guess, recipe, sure
+    if unclear then shown = E.Clean((strip(text)), 160) else shown, guess, recipe, sure = wish(text, code) end
+    if not whisper then
+        if skipped[id] and time() - skipped[id] <= R.SKIP then return end
+        if E.Jobs.Find(key, code) then return end          -- I work for them already
+        if switchedOff(code, shown, recipe, sure) then return end
+    end
+    -- the same row stays the same table: popups and the open whisper hold on to it
+    local new = row == nil
+    row = row or { id = id, key = key, code = code }
+    row.addr, row.name, row.class, row.at = sender, E.FullName(sender), class or row.class, time()
+    row.whisper = whisper or row.whisper
+    if not row.market and not (whisper and not new and not guess and not row.unclear) then      -- "still there?" is no new wish
+        row.text, row.guess, row.recipe, row.unclear = shown, guess, recipe, unclear
+    end
     R.wanted[id] = row
     prune(R.wanted)
-    E.Fire("LEAD", row, old == nil)
+    E.Fire("LEAD", row, new)
 end
 
 -- sender's key, or nil for myself, hidden players and values kept secret
@@ -220,7 +413,7 @@ function R.Heard(text, sender, guid)
     if not key then return end
     local side, code, craft = R.Classify(text)
     if side == "buy" then code = route(code) end
-    if side == "buy" and S.Offers(code) then add(text, sender, guid, code, craft)
+    if side == "buy" and S.Offers(code) then add(text, sender, guid, code)
     elseif side == "sell" and code then
         local plain = E.Clean((strip(text)), 120)
         E.Market.SeenSelling(key, sender, classOf(guid), code, craft and (plain .. " (" .. craft .. ")") or plain)
@@ -233,31 +426,53 @@ function R.Whispered(text, sender, guid)
     if not (E.P and E.P.readWhispers and E.char and E.char.open) then return end
     local key
     key, text, sender = from(text, sender)
-    local job = key and E.Jobs.Find(key)
-    if job and not job.unclear then E.Jobs.HearPlace(job, text) end
-    if not key or job and not job.unclear then return end
-    local _, _, craft = strip(text)
-    local code = R.ServiceIn(text)
-    if job then
-        if code then E.Jobs.Clear(job, code, E.Clean((strip(text)), 160)) end
-        return
-    end
-    for _, row in pairs(R.wanted) do
-        if row.key == key and row.whisper then
-            if row.unclear and code then          -- now they say what it is
-                row.unclear, row.code, row.text = nil, code, E.Clean((strip(text)), 160)
-                row.guess, row.recipe = S.Guess(code, (craft or "") .. " " .. row.text)
-                E.Fire("LEAD", row, false)
+    if not key then return end
+    local code, asks = R.ServiceIn(text)
+    local working = false
+    for _, job in ipairs(E.char.jobs) do
+        if job.key == key then
+            working = true
+            if job.unclear then
+                if code then E.Jobs.Clear(job, code, E.Clean((strip(text)), 160)) end
+                return
             end
-            return
+            E.Jobs.HearPlace(job, text)
         end
     end
-    local unclear
-    if not code and E.Offer.JustAdvertised() then
-        local first = S.Offered()[1]
-        code, unclear = first and first.code, true
+    if working then
+        -- a second service for somebody I work for: only when they ask for it
+        if code and asks and not E.Jobs.Find(key, code) then add(text, sender, guid, code, true) end
+        return
     end
-    if code then add(text, sender, guid, code, craft, true, unclear) end
+    local listed
+    for id, row in pairs(R.wanted) do
+        if row.key == key then
+            if row.unclear and code then          -- now they say what it is
+                R.wanted[id] = nil
+                local new = key .. "/" .. code
+                if R.wanted[new] then row.id = new break end          -- a Reply that is open goes on with that one
+                row.id, row.unclear, row.code = new, nil, code
+                R.wanted[new] = row
+                row.at = time()
+                row.text, row.guess, row.recipe = wish(text, code)
+                E.Fire("LEAD", row, false)
+                return
+            end
+            listed = listed or row
+        end
+    end
+    if code then add(text, sender, guid, code, true) return end
+    if listed then                                -- already on the list: they wrote, that is all there is to know
+        if not listed.whisper then
+            listed.whisper, listed.addr, listed.at = true, sender, time()
+            E.Fire("LEAD", listed, false)
+        end
+        return
+    end
+    if E.Offer.JustAdvertised() then
+        local first = S.Offered()[1]
+        if first then add(text, sender, guid, first.code, true, true) end
+    end
 end
 E.RegisterEvent("CHAT_MSG_WHISPER", function(text, sender, _, _, _, _, _, _, _, _, _, guid) R.Whispered(text, sender, guid) end)
 
@@ -265,27 +480,71 @@ for _, ev in ipairs({ "CHAT_MSG_CHANNEL", "CHAT_MSG_SAY", "CHAT_MSG_YELL" }) do
     E.RegisterEvent(ev, function(text, sender, _, _, _, _, _, _, _, _, _, guid) R.Heard(text, sender, guid) end)
 end
 
--- A customer who asked on the market, or whose job I won
+-- A customer who asked on the market, or whose job I won. Saved, so that they are
+-- still there after a /reload: they wait for my answer.
 function R.FromMarket(row)
+    local old = R.wanted[row.id]
+    if old then                       -- the same player in chat before: one row, now with a price
+        local whisper = old.whisper
+        wipe(old)
+        for k, v in pairs(row) do old[k] = v end
+        old.whisper = row.whisper or whisper
+        row = old
+    end
     R.wanted[row.id] = row
+    if not row.demo then E.char.leads[row.id] = row end
     E.Fire("LEAD", row, true)
 end
 
+local function refuse(row)
+    row.gone = true
+    if row.market then E.Market.ForgetBid(row.key, row.code) end
+    if row.market and not row.demo then E.Net.Send(E.Net.Pack("N", row.code), row.addr) end
+end
+
+-- taken: they are a job now. Else it was the Skip button.
 function R.Drop(row, taken)
-    R.wanted[row.id] = nil
-    if row.market and not taken and not row.demo then E.Net.Send("N", row.addr) end
+    row.gone = true          -- J.Reply asks, should I still be writing to them
+    forget(row.id)
+    if not taken then
+        skipped[row.id] = time()
+        refuse(row)
+    end
     E.Fire("LEAD")
 end
 
-function R.Hide(row)
-    E.db.hidden[row.key] = true
-    for id, r in pairs(R.wanted) do if r.key == row.key then R.wanted[id] = nil end end
-    E.Fire("LEAD")
+-- The customer took the request back (message K)
+function R.Cancelled(key, code)
+    local gone
+    for id, row in pairs(R.wanted) do
+        if row.key == key and row.market and (not code or row.code == code) then forget(id); row.gone = true; gone = true end
+    end
+    if gone then E.Fire("LEAD") end
 end
+
+function R.Hide(row) E.HidePlayer(row.key) end
+E.On("HIDE", function(key)
+    for id, row in pairs(R.wanted) do
+        if row.key == key then
+            forget(id)
+            refuse(row)
+        end
+    end
+    E.Fire("LEAD")
+end)
 
 E.On("LOGIN", function()
     localWords()
-    C_Timer.NewTicker(30, function()
+    local saved = {}
+    for id, row in pairs(type(E.char.leads) == "table" and E.char.leads or {}) do
+        if type(row) == "table" and type(row.at) == "number" and time() - row.at <= R.KEEP and row.key and S.byCode[row.code or ""]
+            and not E.db.hidden[row.key] then
+            saved[id] = row
+            R.wanted[id] = row
+        end
+    end
+    E.char.leads = saved
+    E.Every(30, function()
         prune(R.wanted)
         E.Fire("LEAD")
     end)

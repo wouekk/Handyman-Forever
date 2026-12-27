@@ -14,8 +14,10 @@ local K = {}
 E.Talk = K
 
 local LINES, PEOPLE, TABS = 60, 30, 3
-local people = {}          -- [key] = { key, addr, name, class, about, lines = { { mine, text, at } }, at, new }
-local tabs, current = {}, nil
+-- [key] = { key, addr, name, class, about, lines = { { mine, text, at } }, at, new, open (has a tab or waits
+-- for one), draft, onSent, trying = { text, at }: sent, and the game hasn't said yet that it arrived }
+local people = {}
+local tabs, parked, current = {}, {}, nil          -- parked: talks with something unfinished and no room for a tab
 local win
 
 local function person(key, addr, name)
@@ -35,26 +37,30 @@ local function person(key, addr, name)
 end
 
 local function line(l)
+    if l.note then return T.Code("faint") .. l.text .. "|r" end
     local r, g, b = T.GetAccent()
     local who = l.mine and ("|cff%02x%02x%02xYou|r"):format(r * 255, g * 255, b * 255) or ("|cff%s%s|r"):format(E.ClassHex(l.p.class), l.p.name)
-    return ("|cff8e8474%s|r %s: %s"):format(date("%H:%M", l.at), who, l.text)
+    return (T.Code("faint") .. "%s|r %s: %s"):format(date("%H:%M", l.at), who, l.text)
 end
 
-local refresh
--- I wrote to them
+local refresh, bring, select
+-- I wrote to them, and the game sent it
 local function sent(p)
     local fn = p.onSent
-    p.onSent = nil
+    -- the tab is closed and the game never said what became of my whisper: too late now
+    if not p.open and not (p.trying and GetTime() - p.trying.at < 10) then fn = nil end
+    p.onSent, p.trying = nil, nil
     if fn then fn() end
 end
 
-local function add(p, mine, text)
-    local l = { mine = mine, text = text, at = time(), p = p }
+-- note: words of Handyman's own, only in this window
+local function add(p, mine, text, note)
+    local l = { mine = mine, text = text, at = time(), p = p, note = note }
     p.at = GetTime()
     p.lines[#p.lines + 1] = l
     if #p.lines > LINES then table.remove(p.lines, 1) end
     if not win or not p.open then return end
-    if current == p.key and win:IsShown() then win.log:AddMessage(line(l)) else p.new = not mine end
+    if current == p.key and win:IsShown() then win.log:AddMessage(line(l)) elseif not mine and not note then p.new = true end
     refresh()
 end
 
@@ -63,7 +69,7 @@ local function heard(mine)
     return function(text, who, _, _, _, _, _, _, _, _, _, guid)
         text, who = E.Str(text), E.Str(who)
         local key = E.char and text and E.Key(who)
-        if not key or E.db.hidden[key] then return end
+        if not key or not mine and E.db.hidden[key] then return end
         local p = person(key, who, E.FullName(who))
         guid = E.Str(guid)
         if guid and not mine then
@@ -73,11 +79,32 @@ local function heard(mine)
         add(p, mine, text)
         if mine then sent(p) end          -- also from the game's own chat
         -- somebody I'm already talking to brings the window back
-        if not mine and p.open and E.P.talk and win and not win:IsShown() then win:Show(); refresh() end
+        if mine or not p.open then return end
+        bring(p)
+        if E.P.talk and not win:IsShown() then win:Show(); select(key) end
     end
 end
 E.RegisterEvent("CHAT_MSG_WHISPER", heard(false))
 E.RegisterEvent("CHAT_MSG_WHISPER_INFORM", heard(true))
+
+-- "No player named X is currently playing", just after I whispered to X: they didn't
+-- get it, so nothing starts, and my words come back if I haven't written others
+local gone
+E.RegisterEvent("CHAT_MSG_SYSTEM", function(text)
+    text = E.Str(text)
+    if not text or not ERR_CHAT_PLAYER_NOT_FOUND_S then return end
+    gone = gone or "^" .. ERR_CHAT_PLAYER_NOT_FOUND_S:gsub("[%^%$%(%)%.%[%]%*%+%-%?]", "%%%0"):gsub("%%s", "(.+)", 1) .. "$"
+    local key = E.Key(text:match(gone))
+    local p = key and people[key]
+    local try = p and p.trying
+    if not try or GetTime() - try.at > 10 then return end
+    p.trying, try.lost = nil, true                      -- p.onSent waits for the next try
+    if not p.open then p.onSent = nil end
+    add(p, false, "Not delivered: " .. p.name .. " is not online.", true)
+    if current == key then
+        if win.box:GetText() == "" then win.box:SetText(try.text) end
+    elseif p.open and (p.draft or "") == "" then p.draft = try.text end
+end)
 
 -------------------------------------------------------------------------------
 --  The window
@@ -88,7 +115,7 @@ local function stash()
     if p then p.draft = win.box:GetText() end
 end
 
-local function select(key)
+function select(key)
     stash()
     current = key
     local p = people[key]
@@ -99,31 +126,80 @@ local function select(key)
     refresh()
 end
 
-local function closeTab(key)
-    for i, k in ipairs(tabs) do
-        if k == key then
-            table.remove(tabs, i)
-            local p = people[k]
-            p.open, p.draft, p.onSent = nil, nil, nil
-            break
-        end
+local function take(list, key)
+    for i, k in ipairs(list) do if k == key then return table.remove(list, i) end end
+end
+
+-- Nothing written, nothing on its way, nothing unread, and no work or order with them
+local function idle(p)
+    return not (p.draft or ""):find("%S") and not p.onSent and not p.trying and not p.new
+        and not E.Jobs.Find(p.key) and not E.Market.Order(p.key)
+end
+
+-- A tab for them. With all taken, an idle talk closes; without an idle one the
+-- first of the others waits unseen, with its draft, until there is room or they write.
+function bring(p)
+    for _, k in ipairs(tabs) do if k == p.key then return end end
+    take(parked, p.key)
+    if #tabs >= TABS then
+        stash()
+        local out
+        for _, k in ipairs(tabs) do if k ~= current and idle(people[k]) then out = k break end end
+        if not out and current and idle(people[current]) and not win:IsShown() then out = current end
+        local closes = out ~= nil
+        for _, k in ipairs(tabs) do if not out and k ~= current then out = k end end
+        take(tabs, out)
+        if out == current then current = nil end
+        if closes then people[out].open, people[out].draft = nil, nil else parked[#parked + 1] = out end
     end
+    tabs[#tabs + 1] = p.key
+    p.open = true
+    refresh()
+end
+
+local function closeTab(key)
+    if take(tabs, key) then
+        local p = people[key]
+        p.open, p.draft = nil, nil
+        if not p.trying then p.onSent = nil end          -- one is on its way: the job still starts
+    end
+    if parked[1] and #tabs < TABS then tabs[#tabs + 1] = table.remove(parked, 1) end
     if current ~= key then refresh() return end
     current = nil
     win.box:SetText("")
     if #tabs == 0 then win:Hide() else select(tabs[1]) end
 end
 
+E.On("HIDE", function(key)
+    if not people[key] then return end
+    take(parked, key)
+    if win then closeTab(key) end
+    people[key] = nil
+end)
+
+-- Everybody I talked to, for Report.lua to leave out
+function K.Names()
+    local out = {}
+    for _, p in pairs(people) do out[#out + 1] = p.name end
+    return out
+end
+
+local WHY = {
+    locked = "The game allows no whispers right now. Your words are still in the box.",
+    long = "Too long for one whisper. Shorten it a little.",
+}
+
 local function build()
     win = T.Window({ name = "Handyman_Talk", width = 420, height = 300, store = E.P.talkWindow, defPoint = "CENTER", defX = 330, defY = -120,
         strata = "HIGH", corner = 22, escape = true })
     win.tabs = {}
     for i = 1, TABS do
-        local b = CreateFrame("Button", nil, win)
+        local b = CreateFrame("Button", nil, win.body)
         b:SetSize(90, 30)
         b:SetPoint("TOPLEFT", 12 + (i - 1) * 92, -8)
         b.text = T.Text(b, "strong", "dim")
-        b.text:SetPoint("LEFT", 10, 0); b.text:SetPoint("RIGHT", -8, 0)
+        b.text:SetPoint("LEFT", 10, 0)
+        b.text:SetWidth(72)          -- one anchor and a width: held at both sides it can stay blank
         b.bar = T.Fill(b, "ARTWORK", "accent", 1)
         b.bar:SetHeight(2)
         b.bar:SetPoint("BOTTOMLEFT", 6, 0); b.bar:SetPoint("BOTTOMRIGHT", -6, 0)
@@ -135,20 +211,20 @@ local function build()
         T.Hover(b)
         T.Tip(b, function(_, t)
             t:AddLine(people[b.key].name)
-            t:AddLine("Middle-click closes this tab.", 0.6, 0.56, 0.5)
+            T.TipLine(t, "Middle-click closes this tab.", "faint")
         end)
         win.tabs[i] = b
     end
-    win.close = T.IconButton(win, "close", 24, function() closeTab(current) end, "Close this talk")
+    win.close = T.IconButton(win.body, "close", 24, function() closeTab(current) end, "Close this talk")
     win.close:SetPoint("TOPRIGHT", -10, -10)
-    win.invite = T.IconButton(win, "addplayer", 24, function() E.Jobs.Invite(people[current]) end, "Invite them to your group.")
+    win.invite = T.IconButton(win.body, "addplayer", 24, function() E.Jobs.Invite(people[current]) end, "Invite them to your group.")
     win.invite:SetPoint("RIGHT", win.close, "LEFT", -2, 0)
-    local l = T.Line(win, 0.34)
+    local l = T.Line(win.body, 0.34)
     l:SetPoint("TOPLEFT", 0, -40); l:SetPoint("TOPRIGHT", 0, -40)
-    win.about = T.Text(win, "sub", "faint")
+    win.about = T.Text(win.body, "sub", "faint")
     win.about:SetPoint("TOPLEFT", 18, -50)
     win.about:SetWidth(380)
-    win.log = CreateFrame("ScrollingMessageFrame", nil, win)
+    win.log = CreateFrame("ScrollingMessageFrame", nil, win.body)
     win.log:SetPoint("TOPLEFT", 18, -72)
     win.log:SetPoint("BOTTOMRIGHT", -18, 56)
     T.Font(win.log, "body")
@@ -160,16 +236,24 @@ local function build()
     win.log:SetScript("OnHyperlinkClick", function(_, link, text, button) E.Call(SetItemRef, link, text, button) end)
     win.log:EnableMouseWheel(true)
     win.log:SetScript("OnMouseWheel", function(self, d) if d > 0 then self:ScrollUp() else self:ScrollDown() end end)
-    win.box = T.Field(win, 384, 32, "Write a whisper, Enter sends it")
+    win.box = T.Field(win.body, 384, 32, "Write a whisper, Enter sends it")
     win.box:SetPoint("BOTTOMLEFT", 18, 14)
-    win.box:SetMaxLetters(240)
+    win.box:SetMaxBytes(256)          -- the game counts bytes, and one more than fits: a whisper takes 255
     -- the only place a whisper leaves from
     win.box:SetScript("OnEnterPressed", function(self)
         local text, p = self:GetText(), people[current or ""]
         if not p or not text:find("%S") then self:ClearFocus() return end
-        E.Whisper(p.addr, text)
-        self:SetText("")
-        sent(p)
+        E.Net.Manual(p.key)
+        p.trying = { text = text, at = GetTime() }           -- first: the answer can come at once
+        local try, ok, why = p.trying, E.Whisper(p.addr, text)
+        if ok then
+            if not try.lost then self:SetText("") end        -- else they are not online, and the words stay
+            return
+        end
+        p.trying = nil
+        why = WHY[why] or "The game did not take it. Try again."
+        local was = p.lines[#p.lines]
+        if not (was and was.note and was.text == why) then add(p, false, why, true) end
     end)
 end
 
@@ -190,6 +274,49 @@ function refresh()
     win.about:SetText(p and ("|cff%s%s|r%s"):format(E.ClassHex(p.class), p.name, p.about and ", " .. p.about or "") or "")
 end
 
+-- When we last wrote to each other
+function K.Last(key)
+    local p = people[key]
+    for i = p and #p.lines or 0, 1, -1 do if not p.lines[i].note then return p.lines[i].at end end
+    return 0
+end
+
+-- The last whispers with those I have a job or an order with are still there after a
+-- /reload. They are saved with this character, and gone with the job.
+local SAVED = 12
+E.RegisterEvent("PLAYER_LOGOUT", function()
+    if not E.char then return end
+    local out = {}
+    for key, p in pairs(people) do
+        if #p.lines > 0 and (E.Jobs.Find(key) or E.Market.Order(key)) then
+            local lines = {}
+            for i = #p.lines, 1, -1 do
+                local l = p.lines[i]
+                if not l.note then table.insert(lines, 1, { mine = l.mine, text = l.text, at = l.at }) end
+                if #lines == SAVED then break end
+            end
+            out[key] = { addr = p.addr, name = p.name, class = p.class, about = p.about, lines = lines }
+        end
+    end
+    E.char.talks = next(out) and out or nil
+end)
+
+local function restore()
+    local saved = E.char.talks
+    E.char.talks = nil
+    for key, s in pairs(type(saved) == "table" and saved or {}) do
+        if type(s) == "table" and type(s.name) == "string" and type(s.lines) == "table" and (E.Jobs.Find(key) or E.Market.Order(key)) then
+            local p = person(key, s.addr, s.name)
+            p.class, p.about, p.at = s.class, s.about, GetTime()
+            for _, l in ipairs(s.lines) do
+                if type(l) == "table" and type(l.text) == "string" and type(l.at) == "number" then
+                    p.lines[#p.lines + 1] = { mine = l.mine, text = l.text, at = l.at, p = p }
+                end
+            end
+        end
+    end
+end
+
 -- d: a customer, job, order or bid. about: what it is about. onSent: the box is
 -- ready for me to write, and this runs once I sent them something.
 function K.Open(d, about, onSent)
@@ -199,15 +326,12 @@ function K.Open(d, about, onSent)
     p.class, p.about = d.class or p.class, about or p.about
     -- a customer whose line came before this window knew them
     if #p.lines == 0 and d.whisper and d.text then p.lines[1] = { text = d.text, at = d.at or time(), p = p } end
-    if not p.open then
-        if #tabs >= TABS then closeTab(tabs[1]) end
-        tabs[#tabs + 1] = p.key
-        p.open = true
-    end
+    bring(p)
     win:Show()
     win:Raise()
     p.onSent = onSent or p.onSent
     select(p.key)
     if onSent then win.box:SetFocus() end
 end
+E.On("LOGIN", restore)
 E.On("LOGIN", function() T.OnAccent(function() if current and win:IsShown() then select(current) end end) end)

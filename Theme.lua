@@ -1,8 +1,7 @@
 -------------------------------------------------------------------------------
 --  Handyman / Theme.lua
 --  The look, and the widgets every window is built from.
---    * warm near-black surfaces with a thin bronze line, like EllesmereUI's
---      Forever look and Polestar's Halo skin;
+--    * dark surfaces, thin lines and small corners, in one of four themes (THEMES);
 --    * gold means money or the one thing to press next;
 --    * the accent (EllesmereUI's own, live) means chosen or switched on;
 --    * red means a problem. Everything else is cream on dark, in three tones.
@@ -28,22 +27,30 @@ local function hex(h)
     return { tonumber(h:sub(1, 2), 16) / 255, tonumber(h:sub(3, 4), 16) / 255, tonumber(h:sub(5, 6), 16) / 255 }
 end
 
+-- The four themes a player can pick from in the settings. Only surfaces, lines
+-- and plain text differ; gold, red and the accent are the same in all of them.
+local THEMES = {
+    gray  = { top = "1F1F20", bottom = "161617", side = "0E0E0F", card = "28282A", raised = "37373A", well = "0B0B0C",
+              line = "96969C", corner = "B4B4BA", text = "F3F3F4", dim = "B6B6BA", faint = "919196" },
+    black = { top = "0E0E0F", bottom = "080809", side = "030303", card = "171718", raised = "262628", well = "000000",
+              line = "85858B", corner = "A2A2A8", text = "F3F3F4", dim = "B0B0B4", faint = "87878C" },
+    brown = { top = "1D1813", bottom = "110E0B", side = "0C0A08", card = "261F18", raised = "342B21", well = "0B0907",
+              line = "B08A55", corner = "F0C869", text = "F4EFE6", dim = "B9AE9E", faint = "8E8474" },
+    blue  = { top = "1A2133", bottom = "121826", side = "0B101B", card = "212A40", raised = "303B57", well = "080C15",
+              line = "8491B0", corner = "AEBAD6", text = "F1F4FB", dim = "B3BCD1", faint = "8D98B2" },
+}
+T.THEMES = { { "brown", "Brown" }, { "gray", "Gray" }, { "black", "Black" }, { "blue", "Blue" } }
+
+-- top, bottom: the window. side: the side column. raised: plain buttons, a switch
+-- that is off. well: text fields. line: lines and edges. corner: window corners.
 T.C = {
-    top     = hex("1D1813"),  -- the window, from top
-    bottom  = hex("110E0B"),  -- to bottom
-    side    = hex("0C0A08"),  -- the side column
-    card    = hex("261F18"),
-    raised  = hex("342B21"),  -- plain buttons, a switch that is off
-    well    = hex("0B0907"),  -- text fields
-    bronze  = hex("B08A55"),  -- lines and edges
-    text    = hex("F4EFE6"),
-    dim     = hex("B9AE9E"),
-    faint   = hex("8E8474"),
     ink     = hex("1C1408"),  -- words on gold
     gold    = hex("F0C869"),
     red     = hex("F27A6E"),
     accent  = hex("5CC8B4"),  -- only without EllesmereUI
+    mark    = hex("B08A55"),  -- the watermark, part of Handyman's own art
 }
+for name, h in pairs(THEMES.brown) do T.C[name] = hex(h) end
 
 -- name = { size, weight }
 local STYLE = {
@@ -58,10 +65,22 @@ for i, n in ipairs({ "work", "shop", "coins", "gear", "close", "check", "addplay
     ICON[n] = { ((i - 1) % 8) / 8, floor((i - 1) / 8) / 8 }
 end
 
+-- On a Custom Color background: { colour, strength there, strength on our own }
+local WHITE_TONE, BLACK_TONE = { 1, 1, 1 }, { 0, 0, 0 }
+local TONES = {
+    side = { BLACK_TONE, 0.25, 0.62 }, card = { WHITE_TONE, 0.04, 0.92 }, raised = { WHITE_TONE, 0.10, 1 },
+    well = { BLACK_TONE, 0.40, 0.85 }, line = { WHITE_TONE, 0.10, 0.34 },
+}
+-- Signs in one of those colours (an empty star, a big sign on an empty page) are
+-- no surface: they stay strong enough to see
+local SIGN = { raised = { WHITE_TONE, 0.22, 1 }, line = { WHITE_TONE, 0.45, 1 } }
+
 T.PAD = 24
 local CORNER = 8               -- the piece of a rounded shape that never stretches
 
 local strings, accentHooks, shells, fitted = {}, {}, {}, {}
+local painted = {}             -- [texture, text or shape] = { colour, strength }: what a theme or Custom Color changes
+local custom = false           -- EllesmereUI's Custom Color background is on
 
 -------------------------------------------------------------------------------
 --  EllesmereUI: accent and font
@@ -118,11 +137,89 @@ end
 
 function T.Font(obj, style) track(obj, style) end
 
-function T.Color(region, name, alpha)
+-- The colour and strength of a surface, on our background or a Custom Color one
+local function tone(obj, name, alpha)
+    local t = custom and (obj.SetGlyph and SIGN or TONES)[name]
+    if t then return t[1], min(1, alpha / t[3] * t[2]) end
+    return T.C[name], alpha
+end
+
+local function remember(obj, name, alpha)
+    if THEMES.brown[name] then
+        local p = painted[obj] or {}
+        p[1], p[2] = name, alpha
+        painted[obj] = p
+    else
+        painted[obj] = nil
+    end
+end
+
+-- A theme colour inside a text: T.Code("dim") .. "words|r"
+function T.Code(name)
     local c = T.C[name]
-    if region:GetObjectType() == "Texture" then region:SetVertexColor(c[1], c[2], c[3], alpha or 1)
-    else region:SetTextColor(c[1], c[2], c[3], alpha or 1) end
+    return ("|cff%02x%02x%02x"):format(c[1] * 255 + 0.5, c[2] * 255 + 0.5, c[3] * 255 + 0.5)
+end
+
+function T.Color(region, name, alpha)
+    alpha = alpha or 1
+    remember(region, name, alpha)
+    if region:GetObjectType() == "Texture" then
+        local c, a = tone(region, name, alpha)
+        region:SetVertexColor(c[1], c[2], c[3], a)
+    else
+        local c = T.C[name]
+        region:SetTextColor(c[1], c[2], c[3], alpha)
+    end
     return region
+end
+
+-- A line of a tooltip, in a theme colour
+function T.TipLine(tip, text, name, wrap)
+    local c = T.C[name or "text"]
+    tip:AddLine(text, c[1], c[2], c[3], wrap)
+end
+
+-- Cuts a text with dots where the room ends; a shorter one stays as wide as its
+-- words, so what stands behind it follows
+function T.Within(fs, room)
+    fs:SetWidth(0)
+    if fs:GetStringWidth() > room then fs:SetWidth(max(1, floor(room))) end
+end
+
+-------------------------------------------------------------------------------
+--  Scripts. All of them run through E.Run, so an error reaches the bug report.
+-------------------------------------------------------------------------------
+local JUST = 0.4               -- a row that changed this short ago takes no click: it was meant for the one before
+local ACTS = { OnClick = true, OnEnterPressed = true, OnEditFocusLost = true }
+local acted
+
+-- Did the player's own click or typing cause what runs now? Same frame, same cause.
+function T.Acted() return acted == GetTime() end
+
+-- Is this in a row of a list that has just become another one, or is gone?
+local function justMoved(f)
+    for _ = 1, 3 do
+        if not f then return false end
+        if f._hmGone or f._hmAt and GetTime() - f._hmAt < JUST then return true end
+        f = f:GetParent()
+    end
+    return false
+end
+
+function T.On(frame, script, fn)
+    frame:SetScript(script, function(self, ...)
+        if script == "OnClick" and justMoved(self) then
+            if self.Refresh then self:Refresh() end        -- a switch has already turned itself
+            return
+        end
+        if ACTS[script] then acted = GetTime() end
+        E.Run(script, fn, self, ...)
+    end)
+end
+local wire = T.On
+
+function T.Hook(frame, script, fn)
+    frame:HookScript(script, function(...) E.Run(script, fn, ...) end)
 end
 
 -------------------------------------------------------------------------------
@@ -136,7 +233,7 @@ driver:SetScript("OnUpdate", function(self, dt)
         m.t = m.t + dt
         local p = min(1, m.t / m.dur)
         if p >= 1 then moves[key] = nil else busy = true end
-        m.fn(1 - (1 - p) ^ 3)
+        E.Run("move", m.fn, 1 - (1 - p) ^ 3)
     end
     if not busy and not next(moves) then self:Hide() end
 end)
@@ -173,6 +270,7 @@ end
 
 -- c1 is left or top
 local function gradient(t, dir, c1, a1, c2, a2)
+    remember(t)
     if t.SetGradient and CreateColor then
         local from, to = CreateColor(c1[1], c1[2], c1[3], a1), CreateColor(c2[1], c2[2], c2[3], a2)
         if dir == "VERTICAL" then from, to = to, from end
@@ -185,8 +283,9 @@ T.Gradient = gradient
 local Slice = {}
 Slice.__index = Slice
 function Slice:SetColor(name, alpha)
-    local c = type(name) == "table" and name or T.C[name]
-    for _, t in ipairs(self) do t:SetVertexColor(c[1], c[2], c[3], alpha or 1) end
+    local c, a = name, alpha or 1
+    if type(name) == "table" then remember(self) else remember(self, name, a); c, a = tone(self, name, a) end
+    for _, t in ipairs(self) do t:SetVertexColor(c[1], c[2], c[3], a) end
     if self._hmA then self:SetAlpha(self._hmA) end      -- a new colour also resets the alpha
     return self
 end
@@ -255,11 +354,11 @@ function T.Glyph(parent, name, size, colour, layer)
     return T.Color(t, colour or "dim")
 end
 
--- A game icon in a thin bronze frame
+-- A game icon in a thin frame
 function T.Icon(parent, size)
     local f = CreateFrame("Frame", nil, parent)
     f:SetSize(size, size)
-    T.Fill(f, "BACKGROUND", "bronze", 0.75):SetAllPoints()
+    T.Fill(f, "BACKGROUND", "line", 0.75):SetAllPoints()
     local dark = T.Fill(f, "BORDER", "well", 1)
     dark:SetPoint("TOPLEFT", 1, -1); dark:SetPoint("BOTTOMRIGHT", -1, 1)
     f.tex = f:CreateTexture(nil, "ARTWORK")
@@ -290,7 +389,7 @@ function T.Wrap(fs, width, lines)
 end
 
 function T.Line(parent, alpha, layer)
-    local t = T.Fill(parent, layer or "BORDER", "bronze", alpha or 0.18)
+    local t = T.Fill(parent, layer or "BORDER", "line", alpha or 0.18)
     t:SetHeight(1)
     return t
 end
@@ -298,12 +397,12 @@ end
 function T.Card(parent, colour)
     local f = CreateFrame("Frame", nil, parent)
     f.fill = round(f, colour or "card", 0.92, -2)
-    f.edge = edge(f, "bronze", 0.24, 0)
+    f.edge = edge(f, "line", 0.24, 0)
     return f
 end
 
 function T.Tip(frame, fn)
-    frame:HookScript("OnEnter", function(self)
+    T.Hook(frame, "OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         fn(self, GameTooltip)
         GameTooltip:Show()
@@ -328,7 +427,7 @@ local LOOK = {
 -- Dresses any button frame, also the secure one
 function T.Dress(b, text, kind, glyph)
     b.fill = round(b, "raised", 1, 0)
-    b.edge = edge(b, "bronze", 0.3, 0)
+    b.edge = edge(b, "line", 0.3, 0)
     b.glow = round(b, "text", 1, 1, "ARTWORK")
     b.glow:SetAlpha(0)
     b.down = round(b, "well", 1, 2, "ARTWORK")
@@ -344,7 +443,7 @@ function T.Dress(b, text, kind, glyph)
         local k = LOOK[self.kind]
         local dead = self.dead
         self.fill:SetColor(dead and "raised" or k.fill, dead and k.a * 0.45 or k.a)
-        self.edge:SetColor("bronze", dead and k.line * 0.5 or k.line)
+        self.edge:SetColor("line", dead and k.line * 0.5 or k.line)
         T.Color(self.text, dead and "faint" or k.words)
         if self.glyph then T.Color(self.glyph, dead and "faint" or k.words) end
         self.text:SetShadowColor(0, 0, 0, (self.kind == "gold" and not dead) and 0 or 0.5)
@@ -372,7 +471,7 @@ function T.Button(parent, text, width, height, onClick, kind, glyph)
     b.Fit = fit
     fit(b)
     if not width then fitted[#fitted + 1] = b end
-    b:SetScript("OnClick", function(self, ...) click(); if onClick then E.Run("click", onClick, self, ...) end end)
+    wire(b, "OnClick", function(self, ...) click(); if onClick then onClick(self, ...) end end)
     b:SetScript("OnEnable", function(self) self:SetDead(false) end)
     b:SetScript("OnDisable", function(self) self:SetDead(true) end)
     return b
@@ -388,13 +487,14 @@ local function buildMenu()
     menu:SetFrameStrata("FULLSCREEN")
     menu:RegisterForClicks("AnyDown")
     menu:SetScript("OnClick", function() menu:Hide() end)
-    menu:SetScript("OnHide", function() menu:Hide(); menu.owner = nil end)
+    menu:SetScript("OnHide", function() menu:Hide() end)
     menu.panel = CreateFrame("Frame", nil, menu)
     menu.panel:EnableMouse(true)
+    menu.panel:SetClampedToScreen(true)
     T.Slice(menu.panel, "shadow", 26, 0.47, "BACKGROUND", -8, 14):SetColor({ 0, 0, 0 }, 0.7)
     round(menu.panel, "bottom", 1, -2)
     round(menu.panel, "card", 1, -1)
-    edge(menu.panel, "bronze", 0.6, 0)
+    edge(menu.panel, "line", 0.6, 0)
     menu.rows = {}
 end
 
@@ -408,7 +508,7 @@ local function menuRow(i)
     round(r.box, "well", 1, 0)
     r.box.on = round(r.box, "accent", 1, 1)
     T.OnAccent(function(cr, cg, cb) r.box.on:SetColor({ cr, cg, cb }, 1) end)
-    edge(r.box, "bronze", 0.5, 2)
+    edge(r.box, "line", 0.5, 2)
     r.tick = T.Glyph(r.box, "check", 14, "ink", "OVERLAY")
     r.tick:SetPoint("CENTER")
     r.name = T.Text(r, "body")
@@ -416,7 +516,7 @@ local function menuRow(i)
     r.note = T.Text(r, "cap", "faint", "RIGHT")
     r.note:SetPoint("RIGHT", -10, 0)
     T.Hover(r)
-    r:SetScript("OnClick", function(self)
+    wire(r, "OnClick", function(self)
         if self.item.dead then return end
         click()
         self.item.click()
@@ -425,14 +525,15 @@ local function menuRow(i)
     r:HookScript("OnEnter", function(self)
         if not self.item.tip then return end
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:AddLine(self.item.tip, 1, 1, 1, true)
+        T.TipLine(GameTooltip, self.item.tip, "text", true)
         GameTooltip:Show()
     end)
     r:HookScript("OnLeave", function() GameTooltip:Hide() end)
     return r
 end
 
-function T.Drop(parent, height, rows)
+-- right: the menu lines up with the right edge of the button
+function T.Drop(parent, height, rows, right)
     local b
     b = T.Button(parent, "", nil, height, function()
         if not menu then buildMenu() end
@@ -456,14 +557,18 @@ function T.Drop(parent, height, rows)
             end
             self.panel:SetSize(wide, max(1, #list) * ROW_H + 8)
         end
-        menu:SetParent(b)          -- closes with its window, and has its scale
+        -- on the window itself: it closes with it, has its scale, and no scrolling page cuts it off
+        local root = b
+        while root:GetParent() and root:GetParent() ~= UIParent do root = root:GetParent() end
+        menu:SetParent(root)
+        menu.owner = b
         menu:SetFrameStrata("FULLSCREEN")
         menu.panel:ClearAllPoints()
-        menu.panel:SetPoint("TOPLEFT", b, "BOTTOMLEFT", 0, -4)
-        menu.owner = b
+        menu.panel:SetPoint(right and "TOPRIGHT" or "TOPLEFT", b, right and "BOTTOMRIGHT" or "BOTTOMLEFT", 0, -4)
         menu:Fill()
         menu:Show()
     end, "plain", "choose")
+    b:HookScript("OnHide", function() if menu and menu.owner == b then menu:Hide() end end)
     return b
 end
 
@@ -476,9 +581,15 @@ function T.IconButton(parent, glyph, size, onClick, tip, hot)
     b.glyph:SetPoint("CENTER")
     b:SetScript("OnEnter", function(self) fade(self.back, 0.09); T.Color(self.glyph, hot or "text") end)
     b:SetScript("OnLeave", function(self) fade(self.back, 0); T.Color(self.glyph, "dim") end)
-    b:SetScript("OnClick", function(self, ...) click(); E.Run("click", onClick, self, ...) end)
-    if tip then T.Tip(b, function(_, t) t:AddLine(type(tip) == "function" and tip() or tip, 1, 1, 1, true) end) end
+    wire(b, "OnClick", function(self, ...) click(); onClick(self, ...) end)
+    if tip then T.Tip(b, function(_, t) T.TipLine(t, type(tip) == "function" and tip() or tip, "text", true) end) end
     return b
+end
+
+-- The knob of a switch that is on: dark on a very light accent, or it disappears
+local function knobColour()
+    local r, g, b = T.GetAccent()
+    return 0.2126 * r ^ 2.2 + 0.7152 * g ^ 2.2 + 0.0722 * b ^ 2.2 > 0.6 and "well" or "text"
 end
 
 function T.Switch(parent, getter, setter)
@@ -488,13 +599,16 @@ function T.Switch(parent, getter, setter)
     c.on = pill(c, 20, "raised", "BACKGROUND", 1)
     T.OnAccent(function(r, g, b) c.on:SetColor({ r, g, b }, 0.9) end)
     c.knob = T.Art(c, "circle", 14, 14, "ARTWORK", 1)
+    local function paint()
+        local a, z, p = T.C.faint, T.C[knobColour()], c._hmP
+        c.knob:SetVertexColor(a[1] + (z[1] - a[1]) * p, a[2] + (z[2] - a[2]) * p, a[3] + (z[3] - a[3]) * p, 1)
+    end
     local function place(p)
         c._hmP = p
         c.on:SetAlpha(p)
         c.knob:ClearAllPoints()
         c.knob:SetPoint("LEFT", 3 + 18 * p, 0)
-        local a, z = T.C.faint, T.C.text
-        c.knob:SetVertexColor(a[1] + (z[1] - a[1]) * p, a[2] + (z[2] - a[2]) * p, a[3] + (z[3] - a[3]) * p, 1)
+        paint()
     end
     function c:Refresh()
         local v = getter() and true or false
@@ -504,12 +618,13 @@ function T.Switch(parent, getter, setter)
         elseif from ~= to and self._hmTo ~= to then T.Move(self, 0.16, function(p) place(from + (to - from) * p) end) end
         self._hmTo = to
     end
-    c:SetScript("OnClick", function(self)
+    wire(c, "OnClick", function(self)
         click()
-        setter(self:GetChecked() and true or false)
+        E.Run("switch", setter, self:GetChecked() and true or false)
         self:Refresh()
     end)
     c:Refresh()
+    T.OnAccent(paint)          -- also runs after a change of theme
     return c
 end
 
@@ -518,7 +633,7 @@ function T.Choice(parent, values, cell, getter, setter)
     local f = CreateFrame("Frame", nil, parent)
     f:SetSize(cell * #values + 4, 28)
     round(f, "well", 0.9, -1)
-    edge(f, "bronze", 0.24, 0)
+    edge(f, "line", 0.24, 0)
     f.cells = {}
     for i, v in ipairs(values) do
         local b = CreateFrame("Button", nil, f)
@@ -529,7 +644,7 @@ function T.Choice(parent, values, cell, getter, setter)
         b.text = T.Text(b, "body", "dim", "CENTER")
         b.text:SetPoint("CENTER")
         b.text:SetText(v[2])
-        b:SetScript("OnClick", function() click(); setter(v[1]); f:Refresh() end)
+        wire(b, "OnClick", function() click(); E.Run("choice", setter, v[1]); f:Refresh() end)
         f.cells[i] = b
     end
     function f:Refresh()
@@ -561,7 +676,7 @@ function T.Slider(parent, width, minV, maxV, step, getter, setter, fmt)
     T.OnAccent(function(r, g, b) fill:SetVertexColor(r, g, b, 0.9) end)
     s.value = T.Text(s, "strong", "text", "RIGHT")
     s.value:SetPoint("RIGHT", s, "LEFT", -12, 0)
-    s:SetScript("OnValueChanged", function(self, v)
+    wire(s, "OnValueChanged", function(self, v)
         v = floor(v * 100 + 0.5) / 100
         self.value:SetText(fmt(v))
         if self.ready then setter(v) end
@@ -571,6 +686,11 @@ function T.Slider(parent, width, minV, maxV, step, getter, setter, fmt)
         self:SetValue(getter())
         self.value:SetText(fmt(getter()))
         self.ready = true
+    end
+    -- off: it stands there faint and takes no clicks
+    function s:SetOn(on)
+        self:EnableMouse(on)
+        self:SetAlpha(on and 1 or 0.35)
     end
     s:Refresh()
     return s
@@ -592,7 +712,7 @@ function T.Field(parent, width, height, hint, bare)
     T.Color(eb, bare and "dim" or "text")
     eb:SetTextInsets(bare and 6 or 10, bare and 6 or 10, 0, 0)
     eb.back = round(eb, "well", 0.85, -1)
-    eb.edge = edge(eb, "bronze", 0.30, 0)
+    eb.edge = edge(eb, "line", 0.30, 0)
     eb.lit = edge(eb, "accent", 1, 1)
     eb.lit:SetAlpha(0)
     T.OnAccent(function(r, g, b) eb.lit:SetColor({ r, g, b }, 0.9) end)
@@ -603,22 +723,50 @@ function T.Field(parent, width, height, hint, bare)
         self.back:SetShown(on); self.edge:SetShown(on)
     end
     eb.hint = T.Text(eb, bare and "sub" or "body", "faint")
-    eb.hint:SetPoint("LEFT", bare and 6 or 10, 0)
-    eb.hint:SetPoint("RIGHT", bare and -6 or -10, 0)
+    -- One anchor and a width: words held at both sides stay blank when they are
+    -- written while the window is hidden
+    local inset = bare and 6 or 10
+    local function room(w) eb.hint:SetWidth(max(1, w - inset * 2)) end
+    eb.hint:SetPoint("LEFT", inset, 0)
+    room(width)
+    local setWidth = eb.SetWidth
+    function eb:SetWidth(w) setWidth(self, w); room(w) end
+    wire(eb, "OnSizeChanged", function(_, w) room(w) end)
     eb.hint:SetText(hint or "")
     local function empty(self) self.hint:SetShown(self:GetText() == "" and not self:HasFocus()) end
     eb:SetScript("OnEnter", function(self) box(self, true) end)
     eb:SetScript("OnLeave", function(self) box(self) end)
     eb:SetScript("OnEditFocusGained", function(self) fade(self.lit, 1); box(self); empty(self) end)
     eb:SetScript("OnTextChanged", empty)
-    eb:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-    eb:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    wire(eb, "OnEscapePressed", function(self) self:ClearFocus() end)
+    wire(eb, "OnEnterPressed", function(self) self:ClearFocus() end)
+    wire(eb, "OnHide", function(self) self:ClearFocus() end)      -- what was typed counts when the page closes
     -- save(text) runs when the writing is done
     function eb:OnDone(save)
-        self:SetScript("OnEditFocusLost", function(s) save(s:GetText()); fade(s.lit, 0); box(s); empty(s) end)
+        wire(self, "OnEditFocusLost", function(s) E.Run("field", save, s:GetText()); fade(s.lit, 0); box(s); empty(s) end)
     end
     eb:OnDone(function() end)
     empty(eb)
+    return eb
+end
+
+-- A field with a button that empties it, there while something is in it.
+-- changed(text) runs on every letter typed and when it is emptied.
+function T.Search(parent, width, height, hint, changed)
+    local eb = T.Field(parent, width, height, hint)
+    eb:SetTextInsets(10, 30, 0, 0)
+    eb.clear = T.IconButton(eb, "close", 22, function()
+        eb:SetText("")
+        E.Run("search", changed, "")
+    end, "Clear the search.")
+    eb.clear:SetPoint("RIGHT", -4, 0)
+    eb.clear:Hide()
+    wire(eb, "OnTextChanged", function(self)
+        local text = self:GetText()
+        self.hint:SetShown(text == "" and not self:HasFocus())
+        self.clear:SetShown(text ~= "")
+        if self:HasFocus() then changed(text) end
+    end)
     return eb
 end
 
@@ -634,14 +782,21 @@ local function scrollBar(parent)
     sb:SetThumbTexture(WHITE)
     local t = sb:GetThumbTexture()
     t:SetSize(3, 36)
-    T.Color(t, "bronze", 0.55)
+    T.Color(t, "line", 0.55)
     return sb
 end
 
 -- Rows in one card. rowHeight: a number, or a function of the item.
 -- make(parent) -> row; fill(row, item)
-function T.List(parent, rowHeight, make, fill)
+-- idOf(item) -> which item it is, and what of it a click depends on, like its price.
+-- With idOf the list keeps calm while the mouse is on it. News from other players
+-- then only changes what the rows say, comes in at the bottom, and greys out what
+-- is gone; the right order follows when the mouse leaves, or after CALM seconds.
+local CALM = 5
+function T.List(parent, rowHeight, make, fill, idOf)
     local list = T.Card(parent)
+    local waiter = CreateFrame("Frame", nil, list)
+    waiter:Hide()
     list.rows, list.items, list.offset = {}, {}, 0
     local sb = scrollBar(list)
     sb:SetValueStep(1)
@@ -691,11 +846,76 @@ function T.List(parent, rowHeight, make, fill)
             local under = items[i + self.offset + 1]
             y, i = y + rh, i + 1
             row.rule:SetShown(under ~= nil and y + tall(under) <= room)
-            fill(row, item)
+            local gone = self.gone and self.gone[item] or nil
+            row._hmGone = gone
+            row:SetAlpha(gone and 0.4 or 1)
+            if idOf then
+                local id, detail = idOf(item)
+                if self.news and (row._hmId ~= id or row._hmDetail ~= detail) then row._hmAt = GetTime() end
+                row._hmId, row._hmDetail = id, detail
+            end
+            E.Run("row", fill, row, item)
         end
-        for n = i, #self.rows do self.rows[n]:Hide() end
+        for n = i, #self.rows do
+            local row = self.rows[n]
+            row:Hide()
+            row._hmId, row._hmDetail = nil, nil
+        end
     end
-    function list:SetItems(items) self.items = items; self:Refresh() end
+
+    -- The rows as they stand, with what is new in them; and is that another order?
+    local function calm(new)
+        local fresh, placed, out, gone = {}, {}, {}, {}
+        for _, item in ipairs(new) do fresh[(idOf(item))] = item end
+        for _, item in ipairs(list.items) do
+            local id = idOf(item)
+            if not placed[id] then
+                placed[id] = true
+                out[#out + 1] = fresh[id] or item
+                if not fresh[id] then gone[item] = true end
+            end
+        end
+        for _, item in ipairs(new) do
+            -- a .child belongs under its player, so it waits for the right order
+            if not placed[idOf(item)] and not item.child then out[#out + 1] = item end
+        end
+        local moved = #out ~= #new
+        for i, item in ipairs(out) do moved = moved or item ~= new[i] end
+        return moved, out, gone
+    end
+
+    local function pressed() return IsMouseButtonDown ~= nil and IsMouseButtonDown() and list:IsMouseOver() end
+
+    -- live: this is news, not something I just did myself
+    function list:SetItems(items, live)
+        self.waiting, self.held, self.gone = nil, nil, nil
+        waiter:Hide()
+        local over, now = self:IsVisible() and self:IsMouseOver(), GetTime()
+        if over and pressed() then           -- a click under way hits what it was aimed at
+            self.waiting, self.live = items, live
+            waiter:Show()
+            return
+        end
+        local moved, rows, gone
+        if live and idOf and over and now - (self.since or now) < CALM then moved, rows, gone = calm(items) end
+        if moved then
+            self.waiting, self.held, self.since = items, true, self.since or now
+            items, self.gone = rows, gone
+            waiter:Show()
+        else
+            self.since = nil
+        end
+        self.items, self.news = items, live or over
+        self:Refresh()
+        self.news = nil
+    end
+    waiter:SetScript("OnUpdate", function()
+        if pressed() or list.held and list:IsMouseOver() and GetTime() - list.since < CALM then return end
+        local items, live = list.waiting, list.live and not list.held
+        list.held = nil
+        list:SetItems(items, live)
+        if list.settled then E.Run("list", list.settled) end
+    end)
     sb:SetScript("OnValueChanged", function(_, v)
         if sb.busy then return end
         list.offset = floor(v + 0.5)
@@ -728,11 +948,11 @@ function T.Stars(parent, size, getter, setter)
         b:SetPoint("LEFT", (i - 1) * (size + 2), 0)
         b.glyph = T.Glyph(b, "star", size - 2, "raised")
         b.glyph:SetPoint("CENTER")
-        b:SetScript("OnClick", function() click(); setter(getter() == i and 0 or i); f:Refresh() end)
+        wire(b, "OnClick", function() click(); setter(getter() == i and 0 or i); f:Refresh() end)
         b:SetScript("OnEnter", function() paint(i) end)
         b:SetScript("OnLeave", function() f:Refresh() end)
         T.Tip(b, function(_, t)
-            t:AddLine(getter() == i and "Take this rating back" or i == 1 and "1 star" or i .. " stars", 1, 1, 1)
+            T.TipLine(t, getter() == i and "Take this rating back" or i == 1 and "1 star" or i .. " stars")
         end)
         f.stars[i] = b
     end
@@ -751,6 +971,7 @@ function T.Score(parent, after)
         self.glyph:SetShown(avg ~= nil)
         self.text:SetText(avg and ("%.1f (%d)"):format(avg, n) or "")
     end
+    function s:Width() return self.glyph:IsShown() and 22 + self.text:GetStringWidth() or 0 end
     return s
 end
 
@@ -759,6 +980,7 @@ function T.Hover(row, ...)
     row.light = T.Fill(row, "BACKGROUND", "text", 1, 1)
     row.light:SetAllPoints()
     row.light:SetAlpha(0)
+    row.light._hmA = 0
     for _, f in ipairs({ row, ... }) do
         f:HookScript("OnEnter", function() fade(row.light, 0.045) end)
         f:HookScript("OnLeave", function() fade(row.light, 0) end)
@@ -804,7 +1026,7 @@ function T.Area(parent, width, height, hint, scrolls)
     local f = CreateFrame("Frame", nil, parent)
     f:SetSize(width, height)
     round(f, "well", 0.85, -1)
-    edge(f, "bronze", 0.30, 0)
+    edge(f, "line", 0.30, 0)
     local lit = edge(f, "accent", 1, 1)
     lit:SetAlpha(0)
     T.OnAccent(function(r, g, b) lit:SetColor({ r, g, b }, 0.9) end)
@@ -859,14 +1081,16 @@ end
 function T.SavePosition(frame, store)
     local point, _, relPoint, x, y = frame:GetPoint(1)
     if not point then return end
-    store.pos = { point = point, relPoint = relPoint, x = floor(x + 0.5), y = floor(y + 0.5) }
+    store.pos = { point = point, relPoint = relPoint, x = floor(x + 0.5), y = floor(y + 0.5), scale = frame:GetScale() }
 end
 
 function T.ApplyPosition(frame, store, defPoint, defX, defY)
     frame:ClearAllPoints()
     local p = store.pos
     if p and p.point then
-        frame:SetPoint(p.point, UIParent, p.relPoint or p.point, p.x or 0, p.y or 0)
+        -- the game counts a distance in the window's own size, so another size needs other numbers
+        local f = (p.scale or frame:GetScale()) / frame:GetScale()
+        frame:SetPoint(p.point, UIParent, p.relPoint or p.point, (p.x or 0) * f, (p.y or 0) * f)
     else
         frame:SetPoint(defPoint or "CENTER", UIParent, defPoint or "CENTER", defX or 0, defY or 0)
     end
@@ -878,8 +1102,19 @@ local function unlockMode()
     return ok and active
 end
 
+local function paintWindow(w)
+    if custom and not w.shelled then
+        w.shelled = pcall(T.skin.Shell, w.shell, { noTopBar = true, noBorder = true })
+    end
+    local theirs = custom and w.shelled or false
+    w.shell:SetShown(theirs)
+    w.metal:SetShown(not theirs)
+    gradient(w.back, "VERTICAL", T.C.top, E.P.windowAlpha, T.C.bottom, E.P.windowAlpha)
+end
+
 -- opts: name, width, height, store (.pos), strata, defPoint/defX/defY, corner
--- (size of the corner pieces), escape, secure (holds a secure button)
+-- (size of the corner pieces), escape, secure (holds a secure button).
+-- Everything in the window goes on its .body
 function T.Window(opts)
     local w = CreateFrame("Frame", opts.name, UIParent)
     w:SetSize(opts.width, opts.height)
@@ -891,20 +1126,31 @@ function T.Window(opts)
     w:Hide()
     w.secure = opts.secure
 
+    -- From the bottom up, each on a level of its own so nothing covers the words:
+    -- the shadow; EllesmereUI's background (an empty frame, because its shell
+    -- fades whatever sits on the frame it gets) or our own metal; the content.
     T.Slice(w, "shadow", 26, 0.47, "BACKGROUND", -8, 18):SetColor({ 0, 0, 0 }, 0.7)
-    w.back = T.Fill(w, "BACKGROUND", "bottom", 1, -7)
+    local function layer(above)
+        local f = CreateFrame("Frame", nil, w)
+        f:SetAllPoints()
+        f:SetFrameLevel(w:GetFrameLevel() + above)
+        return f
+    end
+    w.shell, w.metal, w.body = layer(1), layer(1), layer(2)
+    w.shell:Hide()
+    w.back = T.Fill(w.metal, "BACKGROUND", "bottom", 1, -7)
     w.back:SetAllPoints()
-    w.grain = w:CreateTexture(nil, "BACKGROUND", nil, -6)
+    w.grain = w.metal:CreateTexture(nil, "BACKGROUND", nil, -6)
     w.grain:SetTexture(MEDIA .. "grain", "REPEAT", "REPEAT")
     w.grain:SetHorizTile(true); w.grain:SetVertTile(true)
     w.grain:SetAllPoints()
-    w.grain:SetVertexColor(T.C.bronze[1], T.C.bronze[2], T.C.bronze[3], 0.045)
+    T.Color(w.grain, "line", 0.045)
 
-    -- a dark line, a bronze line, and gold corners
+    -- a dark line, a light line, and the corners
     local top = CreateFrame("Frame", nil, w)
     top:SetAllPoints()
-    top:SetFrameLevel(w:GetFrameLevel() + 6)
-    for _, l in ipairs({ { 1, "well", 1 }, { 0, "bronze", 0.55 } }) do
+    top:SetFrameLevel(w:GetFrameLevel() + 8)
+    for _, l in ipairs({ { 1, "well", 1 }, { 0, "line", 0.55 } }) do
         local o = l[1]
         local function side(a, b, vertical)
             local t = T.Fill(top, "BORDER", l[2], l[3], o)
@@ -922,24 +1168,25 @@ function T.Window(opts)
         local t = T.Art(top, "corner", cs, cs, "ARTWORK", 1)
         t:SetTexCoord(c[1], c[2], c[3], c[4])
         t:SetPoint(p)
-        T.Color(t, "gold", 0.8)
+        T.Color(t, "corner", 0.8)
     end
 
     w:SetMovable(true)
+    function w.Drop()
+        if not w.moving then return end
+        w.moving = nil
+        w:StopMovingOrSizing()
+        T.SavePosition(w, opts.store)
+    end
     function w.Drag(handle)
         handle:EnableMouse(true)
         handle:RegisterForDrag("LeftButton")
-        handle:SetScript("OnDragStart", function()
+        wire(handle, "OnDragStart", function()
             if unlockMode() or (opts.secure and InCombatLockdown()) then return end
             w.moving = true
             w:StartMoving()
         end)
-        handle:SetScript("OnDragStop", function()
-            if not w.moving then return end
-            w.moving = nil
-            w:StopMovingOrSizing()
-            T.SavePosition(w, opts.store)
-        end)
+        wire(handle, "OnDragStop", w.Drop)
     end
     w.Drag(w)
     T.ApplyPosition(w, opts.store, opts.defPoint, opts.defX, opts.defY)
@@ -950,7 +1197,7 @@ function T.Window(opts)
         end
     end
     shells[#shells + 1] = w
-    gradient(w.back, "VERTICAL", T.C.top, E.P.windowAlpha, T.C.bottom, E.P.windowAlpha)
+    paintWindow(w)
     return w
 end
 
@@ -966,10 +1213,56 @@ function T.Glow(parent, line, width, x)
     end)
 end
 
+-- Does EllesmereUI paint our windows? Only with a Custom Color background.
+local function customColour()
+    local S = T.skin
+    if not (S and T.HasEUI() and S.Shell and S.GetStyle) then return false end
+    local ok, on = pcall(S.IsEnabled)
+    local ok2, style = pcall(S.GetStyle)
+    return ok and on and ok2 and style == "modern" or false
+end
+
+-- Paints again what was painted by colour name. What is faded in or out stays so.
+local function repaint(only)
+    for obj, p in pairs(painted) do
+        if not only or only[p[1]] then
+            if obj.SetColor then obj:SetColor(p[1], p[2])
+            else
+                T.Color(obj, p[1], p[2])
+                if obj._hmA then obj:SetAlpha(obj._hmA) end    -- a new colour also resets the alpha
+            end
+        end
+    end
+end
+
+-- Another theme: new values in the same tables, then everything painted with one
+-- of them is painted again.
+local themed = "brown"
+local function useTheme()
+    local name = THEMES[E.P.theme] and E.P.theme or "brown"
+    if name == themed then return false end
+    themed = name
+    for key, h in pairs(THEMES[name]) do
+        local c, new = T.C[key], hex(h)
+        c[1], c[2], c[3] = new[1], new[2], new[3]
+    end
+    repaint()
+    return true
+end
+
+-- EllesmereUI's Custom Color paints our windows
+function T.IsCustom() return custom end
+
 function T.RefreshLooks()
+    if not E.P then return end
+    local was = custom
+    custom = customColour()
+    if custom ~= was then repaint(TONES) end
+    local other = useTheme()
     local r, g, b = T.GetAccent()
-    for _, fn in ipairs(accentHooks) do pcall(fn, r, g, b) end
-    for _, w in ipairs(shells) do gradient(w.back, "VERTICAL", T.C.top, E.P.windowAlpha, T.C.bottom, E.P.windowAlpha) end
+    for _, fn in ipairs(accentHooks) do E.Run("looks", fn, r, g, b) end
+    for _, w in ipairs(shells) do paintWindow(w) end
+    if other or custom ~= was then E.Fire("LOOKS_CHANGED") end         -- texts with a colour inside are written again
 end
 
 -- Fonts load a little after login, and until then text can stay blank or be
@@ -983,15 +1276,31 @@ function T.RefreshFonts()
         end
     end
     for _, b in ipairs(fitted) do b:Fit() end
+    E.Fire("LOOKS_CHANGED")                            -- other letters need other room
 end
 
-function T.Rescale()
-    E.RunOutOfCombat(function()
-        for _, w in ipairs(shells) do w:SetScale(E.P.scale or 1) end
-    end)
+-- Another size: every window stays where it is
+local function rescale()
+    local to = E.P.scale or 1
+    for _, w in ipairs(shells) do
+        local from, point, rel, relPoint, x, y = w:GetScale(), w:GetPoint(1)
+        w:SetScale(to)
+        if point then w:SetPoint(point, rel, relPoint, x * from / to, y * from / to) end
+    end
 end
+function T.Rescale() E.RunOutOfCombat(rescale) end
+
+-- A window with a secure button can't be let go once the fight has begun. This
+-- event comes just before that.
+E.RegisterEvent("PLAYER_REGEN_DISABLED", function()
+    for _, w in ipairs(shells) do if w.secure then w.Drop() end end
+end)
 
 E.On("LOGIN", function()
+    for _, store in pairs(E.P) do                      -- places saved until 0.15.1 don't say at which size
+        if type(store) == "table" and type(store.pos) == "table" then store.pos.scale = store.pos.scale or E.P.scale end
+    end
+    T.RefreshLooks()
     if T.HasEUI() then
         if EllesmereUI.RegisterSkin then
             pcall(EllesmereUI.RegisterSkin, "Handyman", function(S)
@@ -1009,6 +1318,6 @@ E.On("LOGIN", function()
         end
     end
     for _, s in ipairs({ 1, 4, 12 }) do
-        C_Timer.After(s, function() T.RefreshLooks(); T.RefreshFonts() end)
+        E.After(s, function() T.RefreshLooks(); T.RefreshFonts() end)
     end
 end)

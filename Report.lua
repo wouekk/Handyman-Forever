@@ -41,6 +41,38 @@ local function cut(text, n)
     return (text:gsub("[^\128-\191][\128-\191]*$", ""))
 end
 
+-- Reports are public, so names of players the text can be about become "(player)":
+-- the whole name in any spelling, a part of it as it is written in a name.
+local function known()
+    local out, have = {}, {}
+    local function put(name)
+        name = E.FullName(name)
+        if name and not have[name] then have[name] = true; out[#out + 1] = name end
+    end
+    local function all(list) for _, d in pairs(list or {}) do put(d.name or d.who) end end
+    put(E.UnitFullName("player"))
+    all(E.char.jobs); all(E.char.orders); all(E.Reader.wanted); all(E.Market.jobs); all(E.db.history)
+    for _, name in ipairs(E.Talk.Names()) do put(name) end
+    table.sort(out, function(a, b) return #a > #b end)
+    return out
+end
+
+local function anonymous(text)
+    local function hide(pattern) text = text:gsub("%f[%w\128-\255]" .. pattern .. "%f[^%w\128-\255]", "(player)") end
+    local function plain(s) return (s:gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0")) end
+    local names, parts = known(), {}
+    for _, name in ipairs(names) do
+        local both = {}
+        for part in name:gmatch("%S+") do
+            both[#both + 1] = plain(part):gsub("%a", function(c) return "[" .. c:upper() .. c:lower() .. "]" end)
+            if #part > 2 then parts[#parts + 1] = plain(part) end
+        end
+        if #both > 1 then hide(table.concat(both, "[%s%-]+")) end
+    end
+    for _, part in ipairs(parts) do hide(part) end
+    return (text:gsub("%(player%)%-%w+", "(player)"))          -- the server behind a name
+end
+
 local function versions()
     local v, build = E.Call(GetBuildInfo)
     return format("Handyman %s, game %s (%s), %s", E.VERSION, tostring(v or "?"), tostring(build or "?"), tostring(E.Call(GetLocale) or "?"))
@@ -89,7 +121,7 @@ end
 function R.Details()
     local d = { versions(), "Character: " .. character(), "Page: " .. (E.UI.Page() or "window closed") }
     for _, e in ipairs(E.errors) do
-        d[#d + 1] = format("Error%s, %s ago: %s", e.count > 1 and " x" .. e.count or "", E.Ago(e.at) == "now" and "under 1m" or E.Ago(e.at), e.text)
+        d[#d + 1] = format("Error%s, %s ago: %s", e.count > 1 and " x" .. e.count or "", E.Ago(e.at) == "now" and "under 1m" or E.Ago(e.at), anonymous(e.text))
     end
     if #E.errors == 0 then d[#d + 1] = "Errors: none" end
     d[#d + 1] = "Customers: " .. work()
@@ -99,9 +131,8 @@ function R.Details()
     return d
 end
 
-function R.Text(text, details)
-    return clean(text) .. "\n\n---\n- " .. concat(details, "\n- ")
-end
+local function whole(words, details) return words .. "\n\n---\n- " .. concat(details, "\n- ") end
+function R.Text(text, details) return whole(anonymous(clean(text)), details) end
 
 local function encode(text)
     return (text:gsub("[^%w%-%._~]", function(c) return format("%%%02X", c:byte()) end))
@@ -110,22 +141,23 @@ end
 -- The address of a new GitHub issue with everything filled in, and whether
 -- something had to be left out
 function R.Link(text, details)
-    local title = clean(text):match("^[^\n]*")
+    local all = anonymous(clean(text))
+    local title = all:match("^[^\n]*")
     local short = cut(title, 80)
     local url = E.ISSUES .. "?title=" .. encode(short .. (short ~= title and "..." or "")) .. "&body="
     local room = R.LINK_MAX - #url
     local kept = { unpack(details) }
-    local body = encode(R.Text(text, kept))
+    local body = encode(whole(all, kept))
     while #body > room and #kept > 1 do
         kept[#kept] = nil
-        body = encode(R.Text(text, kept))
+        body = encode(whole(all, kept))
     end
-    local words = clean(text)
+    local words = all
     while #body > room do
         words = cut(words, floor(#words * 0.9))
-        body = encode(R.Text(words .. "...", kept))
+        body = encode(whole(words .. "...", kept))
     end
-    return url .. body, #kept < #details or words ~= clean(text)
+    return url .. body, #kept < #details or words ~= all
 end
 
 -------------------------------------------------------------------------------
@@ -161,18 +193,18 @@ end
 
 local function build()
     win = T.Window({ name = "Handyman_Report", width = W, height = H, store = E.P.report, defPoint = "CENTER", strata = "DIALOG", corner = 22, escape = true })
-    local title = T.Text(win, "title")
+    local title = T.Text(win.body, "title")
     title:SetPoint("TOPLEFT", PAD, -17)
     title:SetText("Report a problem")
-    win.sub = T.Text(win, "sub", "dim")
+    win.sub = T.Text(win.body, "sub", "dim")
     win.sub:SetPoint("TOPLEFT", PAD, -46)
-    local line = T.Line(win, 0.34)
+    local line = T.Line(win.body, 0.34)
     line:SetPoint("TOPLEFT", 0, -72); line:SetPoint("TOPRIGHT", 0, -72)
-    win.close = T.IconButton(win, "close", 30, function() win:Hide() end, nil, "red")
+    win.close = T.IconButton(win.body, "close", 30, function() win:Hide() end, nil, "red")
     win.close:SetPoint("TOPRIGHT", -14, -18)
 
     -- first: what went wrong
-    win.write = CreateFrame("Frame", nil, win)
+    win.write = CreateFrame("Frame", nil, win.body)
     win.write:SetPoint("TOPLEFT", PAD, -88); win.write:SetPoint("BOTTOMRIGHT", -PAD, PAD - 4)
     win.words = T.Area(win.write, W - PAD * 2, 112, "What were you doing, and what happened?", true)
     win.words.frame:SetPoint("TOPLEFT")
@@ -205,7 +237,7 @@ local function build()
     win.need:SetPoint("BOTTOMLEFT", 0, 10)
 
     -- then: take it along
-    win.copy = CreateFrame("Frame", nil, win)
+    win.copy = CreateFrame("Frame", nil, win.body)
     win.copy:SetPoint("TOPLEFT", PAD, -88); win.copy:SetPoint("BOTTOMRIGHT", -PAD, PAD - 4)
     win.how = T.Text(win.copy, "head")
     win.how:SetPoint("TOPLEFT")

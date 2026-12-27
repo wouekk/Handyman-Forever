@@ -12,6 +12,7 @@ E.UI = UI
 
 local W, H, SIDE, HEAD, PAD = 760, 560, 184, 78, T.PAD
 local INNER = W - SIDE - PAD * 2
+UI.INNER = INNER
 
 local win, side, current = nil, {}, "market"
 local pages = {}
@@ -24,9 +25,9 @@ local work = {}
 -- Jobs first, then whispers, then public chat, newest first
 function UI.Rows()
     local rows = {}
-    for i, j in ipairs(J.List()) do rows[#rows + 1] = { job = j, sort = 3, at = -i, id = j.key } end
+    for i, j in ipairs(J.List()) do rows[#rows + 1] = { job = j, sort = 3, at = -i, id = "job/" .. j.key .. "/" .. j.code } end
     for _, c in pairs(R.wanted) do
-        if (c.market or S.Offers(c.code)) and not J.Find(c.key) then rows[#rows + 1] = { lead = c, sort = (c.whisper or c.market) and 2 or 1, at = c.at, id = c.id } end
+        if c.market or S.Offers(c.code) and not J.Find(c.key, c.code) then rows[#rows + 1] = { lead = c, sort = (c.whisper or c.market) and 2 or 1, at = c.at, id = c.id } end
     end
     table.sort(rows, function(a, b)
         if a.sort ~= b.sort then return a.sort > b.sort end
@@ -62,28 +63,28 @@ local function customerRow(parent)
     r.no:SetPoint("RIGHT", -10, 0)
     r.yes = T.Button(r, "", 72, 28, function() if r.f1 then r.f1() end end)
     r.yes:SetPoint("RIGHT", r.no, "LEFT", -4, 0)
-    r.show = T.IconButton(r, "hammer", 28, function() E.Bar.ShowAgain() end, "Show the job on screen.")
+    r.show = T.IconButton(r, "hammer", 28, function() E.Bar.ShowAgain(r.item.job) end, "Show the job on screen.")
     r.show:SetPoint("RIGHT", r.yes, "LEFT", -4, 0)
     r.talk = T.IconButton(r, "whisper", 28, function()
         local d = r.item.job or r.item.lead
         E.Talk.Open(d, not d.unclear and J.What(d) or nil)
     end, "Open the whisper window.")
-    r:SetScript("OnClick", function(self)
+    T.On(r, "OnClick", function(self)
         if self.item.lead then R.Hide(self.item.lead) end
     end)
     T.Hover(r, r.no, r.yes, r.show, r.talk)
-    T.Tip(r.no, function(_, t) t:AddLine(r.item.job and "Drop this job" or "Skip this player", 1, 1, 1) end)
+    T.Tip(r.no, function(_, t) T.TipLine(t, r.item.job and "Drop this job" or "Skip this player") end)
     T.Tip(r.yes, function(_, t)
-        t:AddLine(r.item.job and "Finished: moves the job and its gold to History." or "Opens a whisper to them. You write it.", 1, 1, 1, true)
+        T.TipLine(t, r.item.job and "Finished: moves the job and its gold to History." or "Opens a whisper to them. You write it.", "text", true)
     end)
     T.Tip(r, function(self, t)
         local d = self.item.job or self.item.lead
         t:AddLine(d.name)
-        if d.text ~= "" then t:AddLine(d.text, 1, 1, 1, true) end
+        if d.text ~= "" then T.TipLine(t, d.text, "text", true) end
         local avg, n = E.Stars.Of(d.key, "b")
-        if avg then t:AddLine(("As a customer: %.1f stars (%d)"):format(avg, n), 0.73, 0.68, 0.62) end
+        if avg then T.TipLine(t, ("As a customer: %.1f stars (%d)"):format(avg, n), "dim") end
         if self.item.lead then
-            t:AddLine("Right-click: never show this player again.", 0.6, 0.56, 0.5)
+            T.TipLine(t, "Right-click: never show this player again.", "faint")
         end
     end)
     return r
@@ -100,11 +101,11 @@ local function fillCustomer(r, it)
     r.icon:SetTexture(J.Icon(d))
     r.name:SetText(("|cff%s%s|r  %s"):format(E.ClassHex(d.class), d.name, J.What(d)))
     if job then
-        r.sub:SetText(d.paid > 0 and ("|cfff0c869Paid " .. E.Money(d.paid) .. "|r") or ("Taken, " .. (d.price > 0 and E.Money(d.price) or "for a tip")))
+        r.sub:SetText(d.paid > 0 and ("|cfff0c869Paid " .. E.Money(d.paid) .. "|r") or ("Taken, " .. (d.unclear and "no price yet" or d.price > 0 and E.Money(d.price) or "for a tip")))
         r.yes:SetLabel("Done")
         r.f1, r.f2 = function() J.Done(d) end, function() J.Drop(d) end
     else
-        r.sub:SetText(("|cff8e8474%s %s|r  %s"):format(d.won and "Won, " .. E.Money(d.price) or d.market and "Market" or d.whisper and "Whisper" or "Chat", E.Ago(d.at), d.text))
+        r.sub:SetText((T.Code("faint") .. "%s %s|r  %s"):format(d.won and "Won, " .. E.Money(d.price) or d.market and "Market" or d.whisper and "Whisper" or "Chat", E.Ago(d.at), d.text))
         r.yes:SetLabel("Reply")
         r.f1, r.f2 = function() J.Reply(d) end, function() R.Drop(d) end
     end
@@ -121,7 +122,7 @@ local function buildWork(page)
     local clip = CreateFrame("Frame", nil, hero)
     clip:SetPoint("TOPLEFT", 1, -1); clip:SetPoint("BOTTOMRIGHT", -1, 1)
     clip:SetClipsChildren(true)
-    local mark = T.Color(T.Art(clip, "watermark", 210, 210), "bronze", 0.10)
+    local mark = T.Color(T.Art(clip, "watermark", 210, 210), "mark", 0.10)
     mark:SetPoint("CENTER", clip, "RIGHT", -92, 0)
     local body = CreateFrame("Frame", nil, hero)
     body:SetAllPoints()
@@ -138,14 +139,14 @@ local function buildWork(page)
     work.quiet:SetPoint("TOP", work.main, "BOTTOM", 0, -4)
     work.subject = T.Drop(body, 26, O.ServiceMenu)
     work.subject:SetPoint("BOTTOMLEFT", 18, 14)
-    T.Tip(work.subject, function(_, t) t:AddLine("What your offer names.", 1, 1, 1, true) end)
+    T.Tip(work.subject, function(_, t) T.TipLine(t, "What your offer names.", "text", true) end)
     work.place = T.Drop(body, 26, O.PlaceMenu)
     work.place:SetPoint("LEFT", work.subject, "RIGHT", 6, 0)
-    T.Tip(work.place, function(_, t) t:AddLine("Where your offer goes. With more than one, each click posts in the next.", 1, 1, 1, true) end)
+    T.Tip(work.place, function(_, t) T.TipLine(t, "Where your offer goes. With more than one, each click posts in the next.", "text", true) end)
     work.edit = T.Button(body, "Edit text", nil, 26, function() E.AdvertEdit.Open() end, "plain", "pencil")
     work.edit:SetPoint("LEFT", work.place, "RIGHT", 6, 0)
     T.Tip(work.edit, function(_, t)
-        t:AddLine(O.Stale((O.Place())) and "What you offer changed after you wrote this text." or "Change your offer before you post it.", 1, 1, 1, true)
+        T.TipLine(t, O.Stale((O.Place())) and "What you offer changed after you wrote this text." or "Change your offer before you post it.", "text", true)
     end)
     work.time = T.Fill(body, "ARTWORK", "accent", 1)
     work.time:SetHeight(2)
@@ -159,15 +160,16 @@ local function buildWork(page)
     work.count:SetPoint("LEFT", h, "RIGHT", 8, 0)
     local tgt = T.Button(page, "Add my target", nil, 26, J.TakeTarget, "quiet", "addplayer")
     tgt:SetPoint("TOPRIGHT", 0, -165)
-    T.Tip(tgt, function(_, t) t:AddLine("Start a job for the player you have targeted.", 1, 1, 1, true) end)
+    T.Tip(tgt, function(_, t) T.TipLine(t, "Start a job for the player you have targeted.", "text", true) end)
 
-    work.list = T.List(page, 54, customerRow, fillCustomer)
+    work.list = T.List(page, 54, customerRow, fillCustomer, function(it) return it.id, it.job and "job" or it.lead.won end)
+    work.list.settled = UI.Refresh
     work.list:SetPoint("TOPLEFT", 0, -197)
     work.list:SetPoint("BOTTOMRIGHT", 0, 0)
     work.empty = CreateFrame("Frame", nil, work.list)
     work.empty:SetSize(360, 120)
     work.empty:SetPoint("CENTER", 0, 4)
-    local g = T.Glyph(work.empty, "inbox", 32, "bronze")
+    local g = T.Glyph(work.empty, "inbox", 32, "line")
     g:SetPoint("TOP")
     work.empty.head = T.Text(work.empty, "head", "text", "CENTER")
     work.empty.head:SetPoint("TOP", 0, -44)
@@ -220,9 +222,9 @@ end
 local function refreshWork()
     refreshHero()
     local rows = UI.Rows()
-    work.list:SetItems(rows)
+    work.list:SetItems(rows, UI.live)
     work.count:SetText(#rows > 0 and #rows or "")
-    work.empty:SetShown(#rows == 0)
+    work.empty:SetShown(#rows == 0 and #work.list.items == 0)
     work.empty.head:SetText(E.char.open and "Waiting for customers" or "No customers yet")
     work.empty.line:SetText(E.char.open and "Players who whisper you show up here, and so does anyone in chat who asks for something you offer."
         or "Open for work, and players who whisper you or ask in chat show up here.")
@@ -258,7 +260,7 @@ local function buildLog(page)
         b.fill:SetPoint("BOTTOM", 0, 20)
         T.OnAccent(function(r, g, bb) b.fill:SetVertexColor(r, g, bb, i == 7 and 1 or 0.55) end)
         b:EnableMouse(true)
-        T.Tip(b, function(self, t) t:AddLine(self.name); t:AddLine(E.Money(self.paid), 1, 1, 1) end)
+        T.Tip(b, function(self, t) t:AddLine(self.name); T.TipLine(t, E.Money(self.paid)) end)
         log.bars[i] = b
     end
     local h = T.Text(page, "head")
@@ -281,20 +283,32 @@ local function buildLog(page)
         r.stars = T.Stars(r, 18, function() return r.key and E.Stars.Mine(r.key, r.side) or 0 end, function(n)
             E.Stars.Give(r.key, r.side, n)
         end)
-        r.stars:SetPoint("RIGHT", -112, 0)
         r.paid = T.Text(r, "strong", "gold", "RIGHT")
         r.paid:SetPoint("RIGHT", -16, 0)
+        r:EnableMouse(true)
+        T.Tip(r, function(self, t)
+            t:AddLine(self.what:GetText())
+            T.TipLine(t, self.full)
+            if self.on then T.TipLine(t, "Done on your character " .. self.on .. ".", "dim") end
+        end)
         return r
     end, function(r, h2)
         r.icon:SetTexture(S.byCode[h2.code] and S.byCode[h2.code].icon)
         r.what:SetText(h2.what)
         local hired = h2.side == "hire"
-        r.who:SetText((hired and "By " or "For ") .. h2.who .. ", " .. date("%d %b %H:%M", h2.at))
-        r.paid:SetText(h2.paid <= 0 and "|cff8e8474no gold|r" or hired and ("|cffb9ae9e-" .. E.Money(h2.paid) .. "|r") or E.Money(h2.paid))
+        -- a job of another character of mine says so
+        local other = h2.by and h2.by ~= E.MyKey() and E.NameOf(h2.by) or nil
+        r.who:SetText((hired and "By " or "For ") .. h2.who .. (other and ", on " .. other:match("^%S+") or "") .. ", " .. date("%d %b %H:%M", h2.at))
+        r.full, r.on = r.who:GetText(), other
+        r.paid:SetText(h2.paid <= 0 and T.Code("faint") .. "no gold|r" or hired and (T.Code("dim") .. "-" .. E.Money(h2.paid) .. "|r") or E.Money(h2.paid))
+        -- a long sum moves the stars, and the words end before them
+        local right = math.max(112, 28 + r.paid:GetStringWidth())
+        r.stars:SetPoint("RIGHT", -right, 0)
+        r.what:SetWidth(math.min(240, INNER - 2 - 52 - right - 108)); r.who:SetWidth(r.what:GetWidth())
         r.key, r.side = h2.key, hired and "s" or "b"
         r.stars:SetShown((h2.by == nil or h2.by == E.MyKey()) and E.Stars.May(r.key, r.side))
         r.stars:Refresh()
-    end)
+    end, function(h2) return h2 end)
     log.list:SetPoint("TOPLEFT", 0, -186)
     log.list:SetPoint("BOTTOMRIGHT", 0, 0)
     log.none = T.Text(log.list, "sub", "dim", "CENTER")
@@ -319,7 +333,7 @@ local function refreshLog()
         b.fill:SetShown(d.paid > 0)
         b.fill:SetHeight(math.max(2, BAR_H * d.paid / best))
     end
-    log.list:SetItems(rows)
+    log.list:SetItems(rows, UI.live)
     log.none:SetShown(#rows == 0)
 end
 
@@ -327,6 +341,35 @@ end
 --  Settings
 -------------------------------------------------------------------------------
 local set = {}
+
+-- Everybody I hid, the newest first. A click shows one of them again.
+local MOST = 12
+local shownAt = 0
+local function hiddenMenu()
+    local keys, out = {}, {}
+    for k in pairs(E.db.hidden) do keys[#keys + 1] = k end
+    table.sort(keys, function(a, b)
+        local x, y = E.db.hidden[a], E.db.hidden[b]
+        if x ~= y then return x > y end
+        return a < b
+    end)
+    for i = 1, math.min(MOST, #keys) do
+        local key = keys[i]
+        out[i] = { label = E.NameOf(key), note = E.Ago(E.db.hidden[key]), on = true, tip = "Click to show this player again.",
+            click = function()
+                if GetTime() - shownAt < 0.4 then return end       -- the list moved up: a double click is for one player
+                shownAt = GetTime()
+                E.db.hidden[key] = nil
+                UI.Refresh()
+            end }
+    end
+    if #keys > 1 then
+        out[#out + 1] = { label = "Show all " .. #keys .. " again", on = false, click = function() wipe(E.db.hidden); UI.Refresh() end }
+    elseif #keys == 0 then
+        out[1] = { label = "Nobody is hidden", dead = true, on = false }
+    end
+    return out
+end
 
 local function buildSettings(page)
     local sf = T.Scroll(page)
@@ -380,21 +423,9 @@ local function buildSettings(page)
         c:SetPoint("RIGHT", -16, 0)
         set[#set + 1] = c
     end
-    local function field(label, help, key, after)
-        local r = row(label, help, 92)
-        local f = T.Field(r, INNER - 34, 30, "Automatic")
-        f:SetPoint("BOTTOMLEFT", 16, 12)
-        f:SetMaxLetters(200)
-        f:SetText(E.char[key])
-        f:OnDone(function(t)
-            E.char[key] = E.Clean(t, 200)
-            f:SetText(E.char[key])
-            if after then after() end
-        end)
-    end
 
     group("Live market")
-    switch("Join the live market", "Shares your name, class, offers, requests, bids and stars with other Handyman users.", "market", function(v) E.Fire("SWITCH_MARKET", v) end)
+    switch("Join the live market", "Shares your name, class, zone, offers, requests, bids and stars with its users.", "market", function(v) E.Fire("SWITCH_MARKET", v) end)
     switch("Pop up new requests and lower bids", "Requests you can do, and players who bid under you.", "jobPopups")
     switch("Show my zone", nil, "zone")
     switch("Let others rate me", "When off, other Handyman users drop your stars and can't give new ones.", "rated", function() E.Fire("SWITCH_RATED") end)
@@ -406,7 +437,7 @@ local function buildSettings(page)
     switch("Pop up new customers", nil, "popups")
     switch("Play a sound", nil, "sound")
     local hidden = row("Hidden players", "Right-click a customer to hide them for good.")
-    set.hidden = T.Button(hidden, "Show again", 104, 28, function() wipe(E.db.hidden); UI.Refresh() end)
+    set.hidden = T.Drop(hidden, 28, hiddenMenu, true)
     set.hidden:SetPoint("RIGHT", -16, 0)
 
     group("Your offer")
@@ -423,12 +454,23 @@ local function buildSettings(page)
         T.Rescale()
     end)
     ch:SetPoint("RIGHT", -16, 0)
+    local theme = row("Theme", T.HasEUI() and "EllesmereUI's Custom Color goes first." or "The colour of the windows.")
+    local th = T.Choice(theme, T.THEMES, 60, function() return E.P.theme end, function(v)
+        E.P.theme = v
+        T.RefreshLooks()
+    end)
+    th:SetPoint("RIGHT", -16, 0)
     local see = row("Window background")
     local sl = T.Slider(see, 176, 0.4, 1, 0.01, function() return E.P.windowAlpha end, function(v)
         E.P.windowAlpha = v
         T.RefreshLooks()
     end, function(v) return math.floor(v * 100 + 0.5) .. "%" end)
     sl:SetPoint("RIGHT", -16, 0)
+    set.back = sl
+    see:EnableMouse(true)
+    T.Tip(see, function(_, t)
+        T.TipLine(t, T.IsCustom() and "EllesmereUI's Custom Color paints the background now, so this does nothing." or "How strong the background of the windows is.", "text", true)
+    end)
     if T.HasEUI() then
         switch("Use EllesmereUI's font", "The accent colour always follows EllesmereUI.", "euiFont", T.RefreshFonts)
     end
@@ -452,7 +494,8 @@ local function refreshSettings()
     for _, c in ipairs(set) do c:Refresh() end
     local n = 0
     for _ in pairs(E.db.hidden) do n = n + 1 end
-    set.hidden:SetLabel(n > 0 and ("Show " .. n .. " again") or "None")
+    set.hidden:SetLabel(n > 0 and n .. " hidden" or "None")
+    set.back:SetOn(not T.IsCustom())
     set.hidden:SetEnabled(n > 0)
 end
 
@@ -493,16 +536,16 @@ local function navButton(parent, d, y)
         b.bar:SetVertexColor(r, g, bb, 1)
         b:Paint()
     end)
-    b:SetScript("OnClick", function() UI.Show(d[1]) end)
+    T.On(b, "OnClick", function() UI.Show(d[1]) end)
     return b
 end
 
 local function buildSide()
-    local f = CreateFrame("Frame", nil, win)
+    local f = CreateFrame("Frame", nil, win.body)
     f:SetPoint("TOPLEFT"); f:SetPoint("BOTTOMLEFT")
     f:SetWidth(SIDE)
     T.Fill(f, "BACKGROUND", "side", 0.62, -2):SetAllPoints()
-    local line = T.Fill(f, "BORDER", "bronze", 0.28)
+    local line = T.Fill(f, "BORDER", "line", 0.28)
     line:SetWidth(1)
     line:SetPoint("TOPRIGHT"); line:SetPoint("BOTTOMRIGHT")
     local logo = T.Color(T.Art(f, "emblem", 34, 34), "gold")
@@ -535,14 +578,15 @@ local function refreshSide()
     side.state:SetText(E.char.open and "Open for work" or "Closed")
     T.Color(side.state, E.char.open and "text" or "dim")
     side.switch:Refresh()
-    side.today:SetText(E.Money(J.Totals().today) == "0" and "0g" or E.Money(J.Totals().today))
+    local today = J.Totals().today
+    side.today:SetText(today > 0 and E.Money(today) or "0g")
 end
 
 local function build()
     win = T.Window({ name = "Handyman_Window", width = W, height = H, store = E.P.window, escape = true })
     win:HookScript("OnHide", function() UI.Stretch(0) end)
     buildSide()
-    local head = CreateFrame("Frame", nil, win)
+    local head = CreateFrame("Frame", nil, win.body)
     head:SetPoint("TOPLEFT", SIDE, 0); head:SetPoint("TOPRIGHT")
     head:SetHeight(HEAD)
     win.title = T.Text(head, "title")
@@ -557,7 +601,7 @@ local function build()
     win.report = T.IconButton(head, "bug", 30, function() E.Report.Open() end, "Report a problem")
     win.report:SetPoint("RIGHT", win.close, "LEFT", -2, 0)
     for _, d in ipairs(DEF) do
-        local page = CreateFrame("Frame", nil, win)
+        local page = CreateFrame("Frame", nil, win.body)
         page:SetPoint("TOPLEFT", SIDE + PAD, -HEAD - 20)
         page:SetPoint("BOTTOMRIGHT", -PAD, PAD)
         page:Hide()
@@ -598,19 +642,35 @@ function UI.Page() return UI.IsShown() and current or nil end
 
 function UI.IsShown() return win ~= nil and win:IsShown() end
 
-local function refresh()
+-- UI.live: this refresh brings news from others, so lists under the mouse keep calm
+local last = 0
+local function refresh(live)
     if not UI.IsShown() then return end
-    refreshSide()
-    for _, d in ipairs(DEF) do if d[1] == current then d[6]() end end
+    last, UI.live = GetTime(), live
+    E.Run("page", refreshSide)
+    for _, d in ipairs(DEF) do if d[1] == current then E.Run(current, d[6]) end end
+    UI.live = nil
 end
 
 local queued
 function UI.Refresh()
     if queued then return end
     queued = true
-    C_Timer.After(0.05, function()
+    E.After(0.05, function()
         queued = nil
         refresh()
+    end)
+end
+
+-- News, also from the network: once a second at most. What I just did myself shows at once.
+local heard
+function UI.Heard()
+    if T.Acted() then UI.Refresh() return end
+    if queued or heard then return end
+    heard = true
+    E.After(math.max(0.05, last + 1 - GetTime()), function()
+        heard = nil
+        refresh(true)
     end)
 end
 
@@ -648,5 +708,6 @@ function UI.Tick()
 end
 
 for _, msg in ipairs({ "JOBS", "LEAD", "OPEN", "SERVICES", "MARKET", "STARS" }) do
-    E.On(msg, UI.Refresh)
+    E.On(msg, UI.Heard)
 end
+E.On("LOOKS_CHANGED", UI.Refresh)

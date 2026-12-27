@@ -29,11 +29,24 @@ local function OnSpot()
     return button:GetParent() == Minimap and (anchor == nil or anchor == spot)
 end
 
+-- Is the map round in this direction? Other addons tell its shape, and the name
+-- says where the round corners are: CORNER-TOPLEFT has that one, SIDE-LEFT both on
+-- the left, TRICORNER-TOPLEFT all but the one across from it. Unknown is round.
+local function Round(dx, dy)
+    local shape = GetMinimapShape and E.Str(E.Call(GetMinimapShape)) or "ROUND"
+    if shape == "SQUARE" then return false end
+    local kind, where = shape:match("^(%u+)%-(%u+)$")
+    local tall, wide = dy > 0 and "TOP" or "BOTTOM", dx < 0 and "LEFT" or "RIGHT"
+    if kind == "CORNER" then return where == tall .. wide end
+    if kind == "SIDE" then return where == tall or where == wide end
+    if kind == "TRICORNER" then return where:find(tall) ~= nil or where:find(wide) ~= nil end
+    return true
+end
+
 -- Sends the spot to the edge in the direction (dx, dy) from the centre. How far
 -- that is depends on the shape: a square's edge is where the longer side runs out.
 local function Aim(dx, dy)
-    local square = GetMinimapShape and GetMinimapShape() == "SQUARE"
-    local reach = square and max(abs(dx), abs(dy)) or sqrt(dx * dx + dy * dy)
+    local reach = not Round(dx, dy) and max(abs(dx), abs(dy)) or sqrt(dx * dx + dy * dy)
     if reach == 0 then return end
     spot:SetPoint("CENTER", Minimap, "CENTER",
         dx / reach * (Minimap:GetWidth() / 2 + EDGE), dy / reach * (Minimap:GetHeight() / 2 + EDGE))
@@ -59,12 +72,13 @@ function MB.Click(which)
 end
 
 function MB.Tooltip(owner, withDrag)
+    local T = E.Theme
     GameTooltip:SetOwner(owner, "ANCHOR_LEFT")
     GameTooltip:AddLine("|cfff0c869Handy|rman")
-    GameTooltip:AddLine(E.char.open and "Open for work" or "Closed", 0.8, 0.8, 0.8)
-    GameTooltip:AddLine("Click: open or close the window", 1, 1, 1)
-    GameTooltip:AddLine("Right-click: settings", 1, 1, 1)
-    if withDrag then GameTooltip:AddLine("Drag: move it around the minimap", 0.7, 0.7, 0.7) end
+    T.TipLine(GameTooltip, E.char.open and "Open for work" or "Closed", "dim")
+    T.TipLine(GameTooltip, "Click: open or close the window")
+    T.TipLine(GameTooltip, "Right-click: settings")
+    if withDrag then T.TipLine(GameTooltip, "Drag: move it around the minimap", "faint") end
     GameTooltip:Show()
 end
 
@@ -101,7 +115,7 @@ local function Create()
     ring:SetPoint("TOPLEFT")
     button.Border = ring
 
-    button:SetScript("OnClick", function(_, which) MB.Click(which) end)
+    button:SetScript("OnClick", function(_, which) E.Run("minimap", MB.Click, which) end)
     button:SetScript("OnEnter", function(self) MB.Tooltip(self, OnSpot()) end)
     button:SetScript("OnLeave", function() GameTooltip:Hide() end)
     button:SetScript("OnDragStart", function(self)

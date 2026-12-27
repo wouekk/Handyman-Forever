@@ -14,10 +14,15 @@ E.AdvertEdit = A
 local W, H, PAD = 500, 314, 24
 local win, place
 local drafts = {}            -- [kind] = what is written but not saved yet
+local auto = {}              -- [kind] = Handyman's own line, as it was put in the box
 
--- Where an advert can go; away from every city still a text for Trade
+-- Where an advert can go, also one that needs a city I'm not in; without any still
+-- a text for Trade
 local function places()
     local list = O.Queue()
+    for _, p in ipairs(O.Places()) do
+        if p.away and O.InPlace(p) and O.Text(true, p) ~= "" then list[#list + 1] = p end
+    end
     return #list > 0 and list or { { kind = "trade", name = "Trade" } }
 end
 
@@ -31,10 +36,11 @@ local function live()
 end
 
 local function note(text)
-    local link = E.P.link and O.Linked(text) == O.Linked(text, true) and text:find("%[.-%]") and next(E.Services.links)
     if text == "" then return "Leave it empty and Handyman writes it for you." end
     if O.Stale(place) and not drafts[place.kind] then return "Your services or prices changed after you wrote this. Check it before you post." end
-    if link then return "Your recipe link does not fit, so its name goes as plain text. Shorten the text to keep it." end
+    local link, name = O.LinkProblem(text)
+    if link == "long" then return "Your recipe link does not fit, so its name goes as plain text. Shorten the text to keep it." end
+    if link then return "Open " .. name .. " once to get its recipe link. Until then its name goes as plain text." end
     if place.kind == "trade" and other() then return "Portals and other class services belong in Services, not in Trade." end
     return "Text in [brackets] becomes your recipe link where Handyman has one."
 end
@@ -55,40 +61,44 @@ end
 
 local function fill()
     local own = O.Own(place)
-    win.text:SetText(drafts[place.kind] or own and own.text or O.Editable(place))
+    if not drafts[place.kind] and not own then auto[place.kind] = O.Editable(place) end
+    win.text:SetText(drafts[place.kind] or own and own.text or auto[place.kind])
     win.text:SetCursorPosition(0)
     refresh()
 end
 
 -- Everything written in this window, for both channels. The open one also counts
--- when nothing was typed: then it was looked at.
+-- when nothing was typed: then it was looked at. A channel can be gone by now, so
+-- this goes by what was written and not by where I can post. Handyman's own line,
+-- left as it was, stays his: it may be an old one when my prices changed meanwhile.
 local function save()
     drafts[place.kind] = win.text:GetText()
-    for _, p in ipairs(places()) do
-        if drafts[p.kind] then O.SetOwn(p, drafts[p.kind]) end
+    for kind, text in pairs(drafts) do
+        O.SetOwn({ kind = kind }, text ~= auto[kind] and text or "")
     end
     wipe(drafts)
+    wipe(auto)
 end
 
 local function build()
     win = T.Window({ name = "Handyman_AdvertEdit", width = W, height = H, store = E.P.advertWindow, defPoint = "CENTER", strata = "DIALOG", corner = 22, escape = true })
-    local title = T.Text(win, "title")
+    local title = T.Text(win.body, "title")
     title:SetPoint("TOPLEFT", PAD, -17)
     title:SetText("Edit your offer")
-    win.sub = T.Text(win, "sub", "dim")
+    win.sub = T.Text(win.body, "sub", "dim")
     win.sub:SetPoint("TOPLEFT", PAD, -46)
-    local line = T.Line(win, 0.34)
+    local line = T.Line(win.body, 0.34)
     line:SetPoint("TOPLEFT", 0, -72); line:SetPoint("TOPRIGHT", 0, -72)
-    win.close = T.IconButton(win, "close", 30, function() win:Hide() end, "Close without saving", "red")
+    win.close = T.IconButton(win.body, "close", 30, function() win:Hide() end, "Close without saving", "red")
     win.close:SetPoint("TOPRIGHT", -14, -18)
-    win.other = T.Button(win, "", nil, 28, function()
+    win.other = T.Button(win.body, "", nil, 28, function()
         drafts[place.kind] = win.text:GetText()
         place = other() or place
         fill()
     end, "quiet", "swap")
     win.other:SetPoint("RIGHT", win.close, "LEFT", -6, 0)
 
-    win.text = T.Area(win, W - PAD * 2, 120)
+    win.text = T.Area(win.body, W - PAD * 2, 120)
     win.text.frame:SetPoint("TOPLEFT", PAD, -88)
     win.text:SetMaxBytes(O.MAX + 1)            -- the game counts one more for the end
     win.text:HookScript("OnTextChanged", function(self, typed)
@@ -96,27 +106,28 @@ local function build()
         refresh()
     end)
     win.text:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)      -- a chat line has no breaks
-    win.note = T.Wrap(T.Text(win, "cap", "faint"), W - PAD * 2 - 80, 2)
+    win.note = T.Wrap(T.Text(win.body, "cap", "faint"), W - PAD * 2 - 80, 2)
     win.note:SetPoint("TOPLEFT", PAD, -216)
-    win.count = T.Text(win, "cap", "faint", "RIGHT")
+    win.count = T.Text(win.body, "cap", "faint", "RIGHT")
     win.count:SetPoint("TOPRIGHT", -PAD, -216)
 
-    win.auto = T.Button(win, "Use Handyman's text", nil, 32, function()
-        drafts[place.kind] = O.Editable(place)
+    win.auto = T.Button(win.body, "Use Handyman's text", nil, 32, function()
+        auto[place.kind] = O.Editable(place)
+        drafts[place.kind] = auto[place.kind]
         fill()
     end, "quiet")
     win.auto:SetPoint("BOTTOMLEFT", PAD - 8, 20)
-    win.post = T.Button(win, "", nil, 32, function()
+    win.post = T.Button(win.body, "", nil, 32, function()
         local p = live()
         save()
         win:Hide()
         O.Post(p)
     end, "gold", "shout")
     win.post:SetPoint("BOTTOMRIGHT", -PAD, 20)
-    win.save = T.Button(win, "Save", nil, 32, function() save(); win:Hide() end)
+    win.save = T.Button(win.body, "Save", nil, 32, function() save(); win:Hide() end)
     win.save:SetPoint("RIGHT", win.post, "LEFT", -8, 0)
-    win:SetScript("OnHide", function() wipe(drafts) end)
-    C_Timer.NewTicker(1, refresh)
+    win:SetScript("OnHide", function() wipe(drafts); wipe(auto) end)
+    E.Every(1, refresh)
 end
 
 function A.Open()

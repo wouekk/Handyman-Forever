@@ -14,16 +14,36 @@ local function person(name, class, map)
     return { key = E.Key(name), addr = name, name = name, class = class, map = map, demo = true }
 end
 
+-- E.char.testOpen: was I open before the test? Saved, so that a /reload in the middle
+-- doesn't leave me open. Closed during the test stays closed.
+local function reopen()
+    if E.char.testOpen == false then E.char.open = false end
+    E.char.testOpen = nil
+end
+
+-- Everything saved under a made-up name
+local function forget()
+    local db, c = E.db, E.char
+    for _, list in ipairs({ db.ratings, c.given }) do
+        for k in pairs(list) do if k:find("^[sb]:demo ") then list[k] = nil end end
+    end
+    for _, list in ipairs({ db.users, db.noStars, db.hidden, c.bids }) do
+        for k in pairs(list) do if k:find("^demo ") then list[k] = nil end end
+    end
+    for k, row in pairs(c.leads or {}) do if type(row) == "table" and row.demo then c.leads[k] = nil end end
+end
+
 local function clear()
     local M = E.Market
-    if X.on and not X.wasOpen then E.char.open = false end
+    reopen()
     X.on = nil
     for k, v in pairs(E.Reader.wanted) do if v.demo then E.Reader.wanted[k] = nil end end
     for _, list in ipairs({ E.char.jobs, E.char.orders }) do
         for i = #list, 1, -1 do if list[i].demo then table.remove(list, i) end end
     end
-    for k, d in pairs(M.offers) do if d.demo then M.offers[k] = nil; E.db.ratings["s:" .. k], E.db.users[k] = nil, nil end end
-    for k, j in pairs(M.jobs) do if j.demo then M.jobs[k] = nil; E.db.ratings["b:" .. k], E.db.users[k] = nil, nil end end
+    for k, d in pairs(M.offers) do if d.demo then M.offers[k] = nil end end
+    for k, j in pairs(M.jobs) do if j.demo then M.jobs[k] = nil end end
+    forget()
     if E.char.job and E.char.job.demo then E.char.job = nil end
     E.Fire("LEAD"); E.Fire("JOBS"); E.Fire("OPEN")
 end
@@ -66,10 +86,13 @@ end
 
 -- How the made-up players answer
 function X.Asked(who)
-    C_Timer.After(3, function()
-        local o = E.Market.Order(who.key)
-        if not o or not o.demo then return end
+    E.After(3, function()
+        local o
+        for _, v in ipairs(E.char.orders) do if v.key == who.key and v.demo and v.state == "asked" then o = v end end
+        if not o then return end
         o.state = "taken"
+        local job = E.char.job
+        if job and job.demo and job.picked == who.key then E.char.job = nil end        -- they come, so the request closes
         E.Bar.Note(o.name .. " takes your request", "They whisper you now. Pay them in the trade window.", o.code)
         E.Fire("MARKET")
     end)
@@ -86,7 +109,7 @@ end
 function X.Bid(job, mine)
     if job.fought then return end
     job.fought = true
-    C_Timer.After(5, function()
+    E.After(5, function()
         local under = E.Market.Under(mine.price)
         if not under or not E.Market.jobs[job.key] or job.bids[mine.key] ~= mine then return end
         E.Fire("OUTBID", job, bidOn(job, "Demo Alden", "PRIEST", under))
@@ -96,7 +119,7 @@ end
 function X.Posted(job)
     local start = job.price > 0 and job.price or 20000
     for i, b in ipairs({ { "Demo Brisa", "MAGE", 1 }, { "Demo Alden", "PRIEST", 0.9 }, { "Demo Brisa", "MAGE", 0.8 } }) do
-        C_Timer.After(i * 3, function()
+        E.After(i * 3, function()
             if E.char.job == job then E.Fire("BID", job, bidOn(job, b[1], b[2], math.max(1, math.floor(start * b[3])))) end
         end)
     end
@@ -105,7 +128,7 @@ end
 function X.Run(off)
     clear()
     if off then E.Print("Demo players removed.") return end
-    X.on, X.wasOpen = true, E.char.open
+    X.on, E.char.testOpen = true, E.char.open == true
     local offered = E.Services.Offered()
     local code = offered[1] and offered[1].code or "en"
     local first = offered[1] and E.Services.OnList(code)[1]
@@ -124,3 +147,10 @@ function X.Run(off)
     E.UI.Open("market")
     E.Print("Demo players added. /handy test clear removes them.")
 end
+
+E.On("LOGIN", function()
+    reopen()
+    forget()
+end)
+-- "Never show this player again" is only for real players
+E.On("HIDE", function(key) if key:find("^demo ") then E.db.hidden[key] = nil end end)

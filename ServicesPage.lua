@@ -50,6 +50,13 @@ local function canSwitch(sec)
     return false
 end
 
+-- What is being written in a price box belongs to the section on screen: it is
+-- saved before another one comes
+local function finishPrices()
+    ui.base:ClearFocus()
+    for _, r in ipairs(ui.list.rows) do r.price:ClearFocus() end
+end
+
 local function sectionButton(i)
     local b = CreateFrame("Button", nil, ui.left)
     b:SetSize(LEFT, 52)
@@ -71,8 +78,10 @@ local function sectionButton(i)
     b.name:SetWidth(LEFT - 56)
     b.sub = T.Text(top, "cap", "faint")
     b.sub:SetPoint("TOPLEFT", 50, -28)
+    b.sub:SetWidth(LEFT - 54)
     T.Hover(b)
-    b:SetScript("OnClick", function()
+    T.On(b, "OnClick", function()
+        finishPrices()
         now = b.code
         ui.search:ClearFocus()
         ui.search:SetText("")
@@ -82,10 +91,9 @@ local function sectionButton(i)
     return b
 end
 
-local function savePrice(field, text, set)
+local function savePrice(text, set)
     local v = E.ParseMoney(text)
     if v then set(v) else E.Print("Write a price like 1g 50s, 50s, or tip.") end
-    field.saved = true
     O.Changed()
 end
 
@@ -110,27 +118,32 @@ local function makeRow(parent)
     r.price:OnDone(function(t)
         local it = r.item
         if not it or it.head or not it.known or t == r.price.was then return end
-        savePrice(r.price, t, function(v) S.SetPrice(it.code, it.id, v) end)
+        if t:find("^%s*$") then              -- empty: the price of the whole service again. "tip" is a price of its own
+            S.SetPrice(it.code, it.id, nil)
+            O.Changed()
+            return
+        end
+        savePrice(t, function(v) S.SetPrice(it.code, it.id, v) end)
     end)
     r.missing = T.Text(r, "cap", "faint", "RIGHT")
     r.missing:SetPoint("RIGHT", -14, 0)
     r.missing:SetText("Not learned")
     r:EnableMouse(true)
     T.Hover(r, r.switch)
-    r:HookScript("OnEnter", function(self)
+    T.Hook(r, "OnEnter", function(self)
         local it = self.item
         if not it or it.head then return end
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         if it.id > 0 then E.Call(GameTooltip.SetSpellByID, GameTooltip, it.id)      -- the game's own words
         else GameTooltip:AddLine(it.label) end
         if it.id == 0 and S.byCode[it.code].help then
-            GameTooltip:AddLine(S.byCode[it.code].help, 1, 1, 1, true)
-            GameTooltip:AddLine("Scrolls in your bags: " .. S.Stock(it.code), 0.94, 0.78, 0.41)
+            T.TipLine(GameTooltip, S.byCode[it.code].help, "text", true)
+            T.TipLine(GameTooltip, "Scrolls in your bags: " .. S.Stock(it.code), "gold")
         end
         if not it.known then
-            GameTooltip:AddLine(it.code == "tp" and "Needs a portal spell. Yours come at level 40." or "You don't have this one yet.", 0.95, 0.48, 0.43)
+            T.TipLine(GameTooltip, it.code == "tp" and "Needs a portal spell. Yours come at level 40." or "You don't have this one yet.", "red")
         elseif it.id == 0 and not S.Single(it.code) then
-            GameTooltip:AddLine("Lets customers ask for anything you can make, not only what is switched on.", 1, 1, 1, true)
+            T.TipLine(GameTooltip, "Lets customers ask for anything you can make, not only what is switched on.", "text", true)
         end
         GameTooltip:Show()
     end)
@@ -157,8 +170,11 @@ local function fillRow(r, it)
     r.switch._hmTo = nil
     r.switch:Refresh()
     if not r.price:HasFocus() then
-        local p = S.Price(it.code, it.id)
-        r.price.was = p > 0 and E.Money(p) or ""
+        -- its own price; without one the hint is what the whole service costs
+        local o = E.char.offer[it.code]
+        local own = o and o.items[it.id] and o.items[it.id].price
+        r.price.hint:SetText(E.PriceText(o and o.price))
+        r.price.was = own and E.PriceText(own) or ""
         r.price:SetText(r.price.was)
     end
 end
@@ -167,7 +183,7 @@ local function say(code, text)
     local mine = { code = code, text = text }
     note = mine
     P.Refresh()
-    C_Timer.After(5, function() if note == mine then note = {}; E.UI.Refresh() end end)
+    E.After(5, function() if note == mine then note = {}; E.UI.Refresh() end end)
 end
 
 local function reread()
@@ -179,7 +195,7 @@ local function reread()
     end)
 end
 
-function P.Build(page)
+function P.Build(page, width)
     ui.left = CreateFrame("Frame", nil, page)
     ui.left:SetPoint("TOPLEFT"); ui.left:SetPoint("BOTTOMLEFT")
     ui.left:SetWidth(LEFT)
@@ -192,9 +208,10 @@ function P.Build(page)
     ui.head:SetHeight(TOP - 8)
     ui.headName = T.Text(ui.head, "strong")
     ui.headName:SetPoint("TOPLEFT", 14, -7)
+    ui.headName:SetWidth(width - LEFT - 14 - 14 - 92)
     ui.headSub = T.Text(ui.head, "cap", "faint")
     ui.headSub:SetPoint("TOPLEFT", 14, -25)
-    ui.headSub:SetPoint("RIGHT", -92, 0)
+    ui.headSub:SetWidth(width - LEFT - 14 - 14 - 92)
     ui.master = T.Switch(ui.head, function() return ui.sec ~= nil and not isOff(ui.sec) end, function(v)
         for _, s in ipairs(ui.sec.services) do S.TurnOff(s.code, not v) end
         O.Changed()
@@ -205,10 +222,9 @@ function P.Build(page)
             or ("Read your recipes again. Opens %s for a moment. Your switches and prices stay."):format(ui.sec and ui.sec.name or "it")
     end)
     ui.reread:SetPoint("RIGHT", ui.master, "LEFT", -10, 0)
-    ui.search = T.Field(f, 136, 28, "Search")
+    ui.search = T.Search(f, 136, 28, "Search", function() ui.list.offset = 0; P.List() end)
     ui.search:SetPoint("TOPLEFT", 0, -TOP)
-    ui.search:HookScript("OnTextChanged", function(self) if self:HasFocus() then P.List() end end)
-    ui.all = T.Button(f, "", nil, 28, function() all = not all; P.Refresh() end, "quiet")
+    ui.all = T.Button(f, "", nil, 28, function() finishPrices(); all, ui.list.offset = not all, 0; P.Refresh() end, "quiet")
     ui.all:SetPoint("LEFT", ui.search, "RIGHT", 4, 0)
     ui.base = T.Field(f, 84, 28, "tip")
     ui.base:SetPoint("TOPRIGHT", 0, -TOP)
@@ -217,14 +233,16 @@ function P.Build(page)
     ui.base:SetMaxLetters(14)
     T.Color(ui.base, "gold")
     ui.base:OnDone(function(t)
-        if t == ui.base.was or not E.char.offer[now] then return end
-        savePrice(ui.base, t, function(v) E.char.offer[now].price = v end)
+        local o = E.char.offer[ui.base.code]
+        if t == ui.base.was or not o then return end
+        savePrice(t, function(v) o.price = v end)
     end)
-    T.Tip(ui.base, function(_, t) t:AddLine("The price of everything here that has none of its own.", 1, 1, 1, true) end)
+    T.Tip(ui.base, function(_, t) T.TipLine(t, "The price of everything here that has none of its own.", "text", true) end)
     ui.baseText = T.Text(f, "sub", "faint", "RIGHT")
     ui.baseText:SetPoint("RIGHT", ui.base, "LEFT", -8, 0)
     ui.baseText:SetText("Price")
-    ui.list = T.List(f, ROW, makeRow, fillRow)
+    ui.list = T.List(f, ROW, makeRow, fillRow, function(it) return it.head and "head/" .. it.head or it.code .. it.id end)
+    ui.list.settled = E.UI.Refresh
     ui.list:SetPoint("TOPLEFT", 0, -TOP - 38)
     ui.list:SetPoint("BOTTOMRIGHT", 0, 0)
     ui.none = T.Wrap(T.Text(ui.list, "body", "dim", "CENTER"), 280, 5)
@@ -236,6 +254,7 @@ end
 
 -- Opens the page at one service
 function P.Open(code)
+    if ui.list then finishPrices() end
     now = S.byCode[code].class and "class" or code
     E.UI.Show("services")
 end
@@ -250,7 +269,7 @@ end
 function P.List()
     local sec = section()
     if not sec then return end
-    local tokens, rows, group = S.Tokens(ui.search:GetText()), {}, nil
+    local tokens, rows, group = S.SearchTokens(ui.search:GetText()), {}, nil
     for _, s in ipairs(sec.services) do
         local things
         if S.Single(s.code) then things = { { id = 0, label = S.Label(s.code, 0), group = "", known = S.mine[s.code] ~= nil } }
@@ -266,7 +285,7 @@ function P.List()
             rows[#rows + 1] = it
         end
     end
-    ui.list:SetItems(rows)
+    ui.list:SetItems(rows, E.UI.live)
     local unread = sec.code ~= "class" and S.RecipeCount(sec.code) == 0
     ui.none:SetShown(#rows == 0 or (unread and sec.code ~= "en"))
     ui.none:SetText(unread and "Open " .. sec.name .. " once, and everything you can make shows up here. The game only tells while that window is open."
@@ -298,7 +317,8 @@ function P.Refresh()
     ui.master:SetShown(canSwitch(sec))
     ui.master:Refresh()
     ui.headName:SetText("Offer " .. sec.name)
-    ui.headSub:SetText(note.code == sec.code and note.text or not canSwitch(sec) and "Nothing learned yet." or off and "Off. Your choices and prices below are kept."
+    ui.headSub:SetText(note.code == sec.code and note.text or not canSwitch(sec) and "Nothing learned yet."
+        or sec.code == "en" and S.RecipeCount("en") == 0 and "Open Enchanting once to read your recipes." or off and "Off. Your choices and prices below are kept."
         or n == 0 and "Nothing offered yet. Switch it on below." or n .. " offered")
     ui.list:SetAlpha(off and 0.5 or 1)
     local craft = sec.code ~= "class"
@@ -309,7 +329,7 @@ function P.Refresh()
     ui.list:SetPoint("TOPLEFT", 0, craft and -TOP - 38 or -TOP)
     if craft and not ui.base:HasFocus() then
         local p = E.char.offer[now].price or 0
-        ui.base.was = p > 0 and E.Money(p) or ""
+        ui.base.code, ui.base.was = now, p > 0 and E.Money(p) or ""
         ui.base:SetText(ui.base.was)
     end
     P.List()

@@ -59,8 +59,8 @@ local function short(code, id)
 end
 
 -- The line Handyman writes. place: one of O.Places(); without one, everything
--- that is ticked.
-function O.Auto(noLink, place)
+-- that is ticked. bare: without my skill numbers, to compare two lines.
+function O.Auto(noLink, place, bare)
     local list = {}
     for _, s in ipairs(S.Offered()) do
         if O.InAdvert(s.code) and (not place or fits(s, place)) then list[#list + 1] = s end
@@ -72,7 +72,7 @@ function O.Auto(noLink, place)
         -- one price for all goes in front, different prices behind each thing
         local same = on[1].price
         for _, it in ipairs(on) do if it.price ~= same then same = nil end end
-        local p = { name = NAMES[s.code] or s.name, rank = rank > 0 and " " .. rank or "", on = {}, n = 0, code = s.code,
+        local p = { name = NAMES[s.code] or s.name, rank = rank > 0 and not bare and " " .. rank or "", on = {}, n = 0, code = s.code,
             price = same and same > 0 and " (" .. E.Money(same) .. ")" or "" }
         if not S.Single(s.code) and s.code ~= "fw" and not (#on == 1 and on[1].id == 0) then
             for _, it in ipairs(on) do
@@ -154,21 +154,51 @@ function O.Editable(place)
     return ((line ~= "" and line or O.Auto(false)):gsub("|c.-|H.-|h(.-)|h|r", "%1"))
 end
 
+-- What becomes of the [names] in a text: "unread" and the profession when its recipe
+-- list was not opened since login, "long" when a link does not fit, else nil
+function O.LinkProblem(text)
+    if not E.P.link then return nil end
+    local linked
+    for label in text:gmatch("%[(.-)%]") do
+        for _, s in ipairs(S.list) do
+            if s.line and not S.Single(s.code) and S.mine[s.code] then
+                local link = S.links[s.code]
+                if label == s.name or label == S.SpellName(s.cast) or link and label == link:match("%[(.-)%]") then
+                    if not link then return "unread", S.SpellName(s.cast) or s.name end
+                    linked = linked or O.Linked(text)
+                    if not linked:find(link, 1, true) then return "long" end
+                end
+            end
+        end
+    end
+end
+
 -- An empty text, or the one Handyman writes anyway, is no text of my own
 function O.SetOwn(place, text)
     text = E.Clean(text, O.MAX)
     if text == "" or text == O.Editable(place) then
         E.char.adverts[place.kind] = nil
     else
-        E.char.adverts[place.kind] = { text = text, from = O.Auto(true, place) }
+        E.char.adverts[place.kind] = { text = text, from = O.Auto(true, place, true) }
     end
     E.Fire("OPEN")
+end
+
+-- Up to 0.15.1 the skill numbers were saved too. A skill point is no change to check.
+local function unranked(line)
+    for _, s in ipairs(S.list) do
+        local a, b = (line or ""):find(NAMES[s.code] or s.name, 1, true)
+        if a then line = line:sub(1, b) .. line:sub(b + 1):gsub("^ %d+", "") end
+    end
+    return line
 end
 
 -- What I offer changed after I wrote my text
 function O.Stale(place)
     local own = O.Own(place)
-    return own ~= nil and own.from ~= O.Auto(true, place)
+    if not own then return false end
+    local from = unranked(own.from)
+    return from ~= O.Auto(true, place, true) and from ~= unranked(O.Auto(true, place))
 end
 
 -- The line that goes out: mine where I wrote one. A channel that nothing on
@@ -231,8 +261,21 @@ function O.Queue()
     return out
 end
 
-local postedAt, lastPost = {}, -1e6
-local function wait(p) return math.max(0, math.ceil(O.GAP - (GetTime() - (postedAt[p.name] or -1e6)))) end
+-- When I posted: { at = { [channel] = time() }, last }, saved, so that the wait and
+-- the ten minutes in which whispers are answers go on after a /reload.
+local function posted()
+    local p = E.char.posted
+    if type(p) ~= "table" or type(p.at) ~= "table" then
+        p = { at = {} }
+        E.char.posted = p
+    end
+    return p
+end
+local function since(t)
+    local d = type(t) == "number" and time() - t or 1e6
+    return d < 0 and 1e6 or d            -- the clock was put back
+end
+local function wait(p) return math.max(0, O.GAP - since(posted().at[p.name])) end
 
 -- The channel the next click posts in, or nil; and how many are ticked
 function O.Place()
@@ -245,8 +288,8 @@ function O.Wait()
     return p and wait(p) or 0
 end
 O.WaitIn = wait
-function O.Posted() return GetTime() - lastPost < O.GAP end
-function O.JustAdvertised() return GetTime() - lastPost < 600 end
+function O.Posted() return since(posted().last) < O.GAP end
+function O.JustAdvertised() return since(posted().last) < 600 end
 
 -- "Post offer", or with more channels the one that comes next
 function O.Label()
@@ -273,9 +316,19 @@ function O.Post(p)
     p = now
     if not p then E.Print((O.Nowhere())) return end
     if wait(p) > 0 then E.Print("You can post in %s again in %d seconds.", p.name, wait(p)) return end
+    if E.Test.on then            -- trying things out stays private
+        E.Print("Test, not posted in " .. p.name .. ": " .. O.Text(false, p))
+        return
+    end
     -- should the game refuse the recipe link, the plain line goes instead
-    if not E.Say(O.Text(false, p), "CHANNEL", p.id) and not E.Say(O.Text(true, p), "CHANNEL", p.id) then return end
-    postedAt[p.name], lastPost = GetTime(), GetTime()
+    local ok, why = E.Say(O.Text(false, p), "CHANNEL", p.id)
+    if not ok and why ~= "locked" then ok, why = E.Say(O.Text(true, p), "CHANNEL", p.id) end
+    if not ok then
+        E.Print(why == "locked" and "The game holds back chat right now. Try again in a moment."
+            or why == "long" and "Your offer is too long for one chat line. Shorten it." or "The game didn't take your offer. Try again.")
+        return
+    end
+    posted().at[p.name], posted().last = time(), time()
     if not E.char.open then O.SetOpen(true) end      -- so the answers are caught
     E.Fire("OPEN")
 end
@@ -344,9 +397,9 @@ end
 local bar
 local function build()
     bar = T.Window({ name = "Handyman_OfferBar", width = 336, height = 44, store = E.P.offerPos, corner = 18, defPoint = "TOP", defY = -130 })
-    bar.logo = T.Color(T.Art(bar, "emblem", 28, 28), "gold")
+    bar.logo = T.Color(T.Art(bar.body, "emblem", 28, 28), "gold")
     bar.logo:SetPoint("LEFT", 11, 0)
-    bar.ad = T.Button(bar, "", 148, 28, O.Advertise, "gold", "shout")
+    bar.ad = T.Button(bar.body, "", 148, 28, O.Advertise, "gold", "shout")
     bar.ad:SetPoint("LEFT", 48, 0)
     T.Tip(bar.ad, function(_, t)
         local p = O.Place()
@@ -354,9 +407,9 @@ local function build()
         t:AddLine(p and O.Text(false, p) or (O.Nowhere()), 1, 1, 1, true)
     end)
     bar.ad:SetMotionScriptsWhileDisabled(true)
-    bar.open = T.Button(bar, "", 100, 28, function() E.UI.Toggle() end, "plain")
+    bar.open = T.Button(bar.body, "", 100, 28, function() E.UI.Toggle() end, "plain")
     bar.open:SetPoint("LEFT", bar.ad, "RIGHT", 6, 0)
-    bar.close = T.IconButton(bar, "close", 22, function()
+    bar.close = T.IconButton(bar.body, "close", 22, function()
         O.ShowBar(false)
         E.Print("The offer bar is hidden, you are still open. Show it again on the Post offer page, or with /handy bar.")
     end, "Hide this bar. You stay open for work.")
@@ -390,7 +443,7 @@ function O.RefreshBar()
 end
 for _, m in ipairs({ "OPEN", "LEAD", "JOBS", "SERVICES" }) do E.On(m, O.RefreshBar) end
 E.On("LOGIN", function()
-    C_Timer.NewTicker(1, function()
+    E.Every(1, function()
         O.RefreshBar()
         E.UI.Tick()
     end)

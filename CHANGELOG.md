@@ -1,5 +1,63 @@
 # Handyman changelog
 
+## 0.17.0 - 2026-12-27
+Improvements picked from the list. It works together with older versions.
+
+Jobs
+- With several jobs open, a button on the job bar goes to the next customer. The hammer in the customer list shows that customer's job.
+- The job bar fades during a fight and is clear again under your mouse.
+- When nothing happened with a job for an hour, Handyman asks if you want to close it. A paid job goes to History.
+- The last whispers with customers of open jobs are still there after a /reload.
+- History shows which of your characters did a job.
+
+Market
+- When a request you bid on ends without you, Handyman tells you.
+
+Windows
+- Hidden players can be shown again one by one.
+- The search fields have a button to empty them.
+- "Window background" is grayed out while EllesmereUI's Custom Color paints the background.
+
+Chat
+- Public chat is read in English only. The words of other languages from 0.16.0 are out again.
+
+## 0.16.0 - 2026-12-27
+A big round of fixes after a check of the whole addon. It works together with older versions.
+
+Market
+- Picking a bid keeps your request until the player answers. If nobody answers within five minutes, or they say no, it opens again.
+- You can ask one player for two services at the same time, and cancelling a request now tells the other player.
+- A paid job always ends up in History, also when it was cancelled or forgotten.
+- When a price went up since you clicked, Handyman tells you.
+- Customers who wait for your answer are still there after a /reload.
+- Large offers arrive complete. When yours has more than fits on the market, Handyman tells you.
+- Joining is more patient when the game is slow, and the board is much quicker with many players.
+
+Jobs and whispers
+- Buttons on the job bar always act on the job you see.
+- A job starts only when your whisper really went out. When the player is offline, the whisper window says so and gives you your text back.
+- Late payments, change and a second service for the same player are counted right.
+- Popups go away when the request is gone, wait until a fight is over, and come at most once a minute per player.
+
+Chat
+- Understands numbers and short forms like "15 agi gloves", "9 str bracer" and "LF ench".
+- Knows better who asks and who sells, and no longer takes everyday whispers for customers.
+- Recipe links of every profession are recognised, and three weapon enchants were added.
+
+Windows
+- Lists keep still under your mouse, so you click what you aimed at.
+- A price or text you were writing stays with the service it belongs to. An empty price goes back to the price of the whole service.
+- Search finds numbers and words like "enchanter", and long names no longer run into prices.
+- Test mode leaves nothing behind.
+
+## 0.15.1 - 2026-12-27
+- The windows follow EllesmereUI's Custom Color background. It goes before the theme; without it nothing changes.
+
+## 0.15.0 - 2026-12-27
+- Pick a theme in Settings, under Look: Brown, Gray, Black or Blue. It changes at once. Brown is the default, the same look as before.
+- Logos, gold for money and EllesmereUI's accent colour are the same in every theme.
+- With a white or very light accent, the knob of a switch no longer disappears.
+
 ## 0.14.1 - 2026-12-25
 - Fixed: outside a city, posting did nothing and still started the three-minute wait. Trade and Services only work in capital cities, and Handyman now says so on the button, in the channel menu and on `/handy post`. It changes by itself when you enter a city.
 
