@@ -477,7 +477,9 @@ end
 E.RegisterEvent("CHAT_MSG_WHISPER", function(text, sender, _, _, _, _, _, _, _, _, _, guid) R.Whispered(text, sender, guid) end)
 
 for _, ev in ipairs({ "CHAT_MSG_CHANNEL", "CHAT_MSG_SAY", "CHAT_MSG_YELL" }) do
-    E.RegisterEvent(ev, function(text, sender, _, _, _, _, _, _, _, _, _, guid) R.Heard(text, sender, guid) end)
+    E.RegisterEvent(ev, function(text, sender, _, _, _, _, _, _, _, _, _, guid)
+        if E.P and E.P.readChat then E.Paced(R.Heard, text, sender, guid) end
+    end)
 end
 
 -- A customer who asked on the market, or whose job I won. Saved, so that they are

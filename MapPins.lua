@@ -351,8 +351,12 @@ end
 local mini
 local small, near = {}, {}
 local listed
+local stood = {}              -- where I stood when they were last drawn
 
-local function hideMini() for _, b in ipairs(small) do b:Hide() end end
+local function hideMini()
+    stood.close = nil
+    for _, b in ipairs(small) do b:Hide() end
+end
 
 -- True when somebody is on it or close to it, so that it has to follow my steps
 local function drawMini()
@@ -362,12 +366,16 @@ local function drawMini()
     if x then c, n, w = L.World(map, x, y) end
     local radius = E.Num(E.Call(C_Minimap and C_Minimap.GetViewRadius))
     if not c or not radius or radius <= 0 then hideMini() return false end
+    local size, shape, turn = Minimap:GetWidth(), GetMinimapShape and E.Str(E.Call(GetMinimapShape)), nil
+    if E.Plain(E.Call(GetCVar, "rotateMinimap")) == "1" then turn = E.Num(E.Call(GetPlayerFacing)) end
+    -- standing still, and nothing new: they are all where they belong
+    if listed and stood.close ~= nil and stood.c == c and stood.n == n and stood.w == w and stood.radius == radius
+        and stood.size == size and stood.turn == turn and stood.shape == shape then return stood.close end
     if not listed then
         near, listed = {}, true
         for _, pin in ipairs(everybody()) do near[#near + 1] = pin end
     end
-    local px, turn, close = Minimap:GetWidth() / 2 / radius, nil, false
-    if E.Plain(E.Call(GetCVar, "rotateMinimap")) == "1" then turn = E.Num(E.Call(GetPlayerFacing)) end
+    local px, close = size / 2 / radius, false
     local list, reach = {}, Minimap:GetWidth() / 2 - 6
     for _, pin in ipairs(near) do
         local pc, pn, pw = world(pin.place)
@@ -395,6 +403,7 @@ local function drawMini()
         b:Show()
     end
     for i = #groups + 1, #small do small[i]:Hide() end
+    stood.c, stood.n, stood.w, stood.radius, stood.size, stood.turn, stood.shape, stood.close = c, n, w, radius, size, turn, shape, close
     return close
 end
 

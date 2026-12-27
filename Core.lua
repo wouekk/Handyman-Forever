@@ -120,6 +120,43 @@ E.Run = run
 function E.After(sec, fn) C_Timer.After(sec, function() run("timer", fn) end) end
 function E.Every(sec, fn) return C_Timer.NewTicker(sec, function() run("ticker", fn) end) end
 
+-- Work that can come in heaps, such as hundreds of chat lines at once when a channel
+-- opens: done at once, but only so many milliseconds in one frame. The rest waits for
+-- the next frames, always in the order it came.
+local BUDGET = 3
+local waiting, first, last = {}, 1, 0
+local frameAt, spent = nil, 0
+local pacer
+local function timed(fn, ...)
+    local start = debugprofilestop and debugprofilestop() or 0
+    run("paced", fn, ...)
+    spent = spent + (debugprofilestop and debugprofilestop() or 0) - start
+end
+local function goOn()
+    frameAt, spent = GetTime(), 0
+    while first <= last and spent < BUDGET do
+        local w = waiting[first]
+        waiting[first] = nil
+        first = first + 1
+        timed(w.fn, unpack(w, 1, w.n))
+    end
+    if first > last then
+        first, last = 1, 0
+        pacer:Hide()
+    end
+end
+function E.Paced(fn, ...)
+    if frameAt ~= GetTime() then frameAt, spent = GetTime(), 0 end
+    if first > last and spent < BUDGET then timed(fn, ...) return end
+    last = last + 1
+    waiting[last] = { fn = fn, n = select("#", ...), ... }
+    if not pacer then
+        pacer = CreateFrame("Frame")
+        pacer:SetScript("OnUpdate", goOn)
+    end
+    pacer:Show()
+end
+
 function E.RegisterEvent(event, fn)
     if not handlers[event] then
         if C_EventUtils and C_EventUtils.IsEventValid and not E.Call(C_EventUtils.IsEventValid, event) then return end

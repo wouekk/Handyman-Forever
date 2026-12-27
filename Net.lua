@@ -178,8 +178,7 @@ end
 -------------------------------------------------------------------------------
 function N.On(kind, fn) handlers[kind] = fn end
 
-E.RegisterEvent("CHAT_MSG_ADDON", function(prefix, text, how, sender)
-    if E.Str(prefix) ~= N.PREFIX or not E.char then return end
+local function received(text, how, sender)
     text, how, sender = E.Str(text), E.Str(how), E.Str(sender)
     local key = E.Key(sender)
     if not text or not key or (how ~= "CHANNEL" and how ~= "WHISPER") then return end
@@ -204,6 +203,9 @@ E.RegisterEvent("CHAT_MSG_ADDON", function(prefix, text, how, sender)
     local fn = handlers[f[1]]
     if fn then E.db.users[key] = time() end        -- their Handyman talked to mine
     if fn then fn({ key = key, addr = sender, name = E.Clean(E.FullName(sender), E.NAME) }, f, how == "WHISPER") end
+end
+E.RegisterEvent("CHAT_MSG_ADDON", function(prefix, text, how, sender)
+    if E.Str(prefix) == N.PREFIX and E.char then E.Paced(received, text, how, sender) end
 end)
 
 -- "No player named X is currently playing". After one of our hidden whispers the

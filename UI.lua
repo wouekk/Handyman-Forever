@@ -713,13 +713,15 @@ function UI.Page() return UI.IsShown() and current or nil end
 function UI.IsShown() return win ~= nil and win:IsShown() end
 
 -- UI.live: this refresh brings news from others, so lists under the mouse keep calm
-local last = 0
+local last, cost = 0, 0            -- when it was drawn, and how many milliseconds it took
 local function refresh(live)
     if not UI.IsShown() then return end
+    local start = debugprofilestop and debugprofilestop() or 0
     last, UI.live = GetTime(), live
     E.Run("page", refreshSide)
     for _, d in ipairs(DEF) do if d[1] == current then E.Run(current, d[6]) end end
     UI.live = nil
+    cost = (debugprofilestop and debugprofilestop() or 0) - start
 end
 
 local queued
@@ -732,13 +734,14 @@ function UI.Refresh()
     end)
 end
 
--- News, also from the network: once a second at most. What I just did myself shows at once.
+-- News, also from the network: once a second at most, and less often when a page has so
+-- much on it that drawing takes long. What I just did myself shows at once.
 local heard
 function UI.Heard()
     if T.Acted() then UI.Refresh() return end
     if queued or heard then return end
     heard = true
-    E.After(math.max(0.05, last + 1 - GetTime()), function()
+    E.After(math.max(0.05, last + math.max(1, math.min(6, cost / 8)) - GetTime()), function()
         heard = nil
         refresh(true)
     end)

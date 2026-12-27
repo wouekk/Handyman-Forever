@@ -692,13 +692,17 @@ local FROM = set("in at from near")
 local AFTER_IF = set("you u i we they he she it possible the not that this there")
 local TRAVEL = set("port ports portal portals tp teleport summon")
 
+local written = {}            -- [i] = city i as this client writes it, false for one too short
 local function cityOf(w)
     if CITY[w] then return CITY[w] end
     for _, s in ipairs(STEMS) do if w:sub(1, #s[1]) == s[1] then return s[2] end end
-    for i, id in ipairs(S.byCode.po.spells) do          -- as this client writes it
-        local name = S.SpellName(id)
-        name = name and S.Flat(name:gsub("^[^:]+: ", "")):match("^ (.-) $")
-        if name and #name > 3 and name == w then return i end
+    for i, id in ipairs(S.byCode.po.spells) do
+        if written[i] == nil then
+            local name = S.SpellName(id)
+            name = name and S.Flat(name:gsub("^[^:]+: ", "")):match("^ (.-) $")
+            if name then written[i] = #name > 3 and name end          -- else the game may know it later
+        end
+        if written[i] == w then return i end
     end
 end
 
@@ -772,8 +776,9 @@ end
 -- The words of a recipe: { set = { word = true }, n = how many }
 local parts = {}
 local function wordsOf(code, id, name)
-    local k = code .. id
-    if parts[k] then return parts[k] end
+    local kept = parts[code]
+    if not kept then kept = {}; parts[code] = kept end
+    if kept[id] then return kept[id] end
     local e = code == "en" and E.Enchants.byId[id]
     local spell = S.SpellName(id)
     local p = { set = {}, n = 0, text = join(S.Flat(spell or name or "")) }
@@ -789,7 +794,7 @@ local function wordsOf(code, id, name)
         end
     end
     p.slot = e and e.slot or code == "en" and (spell or name or ""):match("^Enchant (.-) %- ") or nil
-    if spell and (not e or e.label) then parts[k] = p end
+    if spell and (not e or e.label) then kept[id] = p end
     return p
 end
 
@@ -819,10 +824,15 @@ function S.Guess(code, text, on)
         end
     end
     local best
+    local known = E.char.recipes[code] or {}
     local function try(id, name, at, tier)
-        local mine = E.char.recipes[code] ~= nil and E.char.recipes[code][id] ~= nil
+        local mine = known[id] ~= nil
         if on and not (mine and S.IsOn(code, id)) then return end
         local e, p = code == "en" and E.Enchants.byId[id], wordsOf(code, id, name)
+        -- most recipes share no word with the line: out before anything is counted
+        local shares = false
+        for _, t in ipairs(tokens) do if t.w and not t.slot and p.set[t.w] and #t.w >= 3 then shares = true break end end
+        if not shares then return end
         local c = { id = id, mine = mine, tier = tier, order = at, score = 0, hits = 0, long = 0 }
         if any and p.slot then
             if slots[p.slot] and not (p.slot == "Weapon" and slots["2H weapon"]) then c.score, c.slot = 2, true

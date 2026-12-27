@@ -282,7 +282,7 @@ local function known(code) return S.byCode[code] ~= nil end
 -- Recipes heard of, and when last, for the customers' list. One player adds only
 -- so many a session, and when it is full only what was long not heard makes room.
 local SEEN, SEEN_BY, SEEN_KEEP = 400, 120, 60 * 86400
-local added = {}
+local added, askedFor = {}, {}
 local function remember(code, id, who)
     if id <= 0 then return end
     local seen = E.db.seen
@@ -299,8 +299,11 @@ local function remember(code, id, who)
         end
         if count(list) < SEEN then list[id] = now end
     end
-    -- the game learns a spell's name when somebody asks for it
-    if C_Spell and not S.SpellName(id) then E.Call(C_Spell.RequestLoadSpellData, id) end
+    -- the game learns a spell's name when somebody asks for it, once is enough
+    if C_Spell and not askedFor[id] then
+        askedFor[id] = true
+        if not S.SpellName(id) then E.Call(C_Spell.RequestLoadSpellData, id) end
+    end
 end
 
 -- What was not in the last round of a player's messages is no longer on offer

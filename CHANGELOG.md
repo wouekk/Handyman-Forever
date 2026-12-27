@@ -1,5 +1,12 @@
 # Handyman changelog
 
+## 0.19.1 - 2026-12-27
+Smoother play. It works together with older versions.
+
+- Many chat lines or market messages at once, such as after joining a channel, no longer cause a hitch. They are read a few at a time.
+- Finding out which recipe a chat line means takes less work, also for characters with many recipes.
+- The map marks around the minimap rest while you stand still, and a very full market is drawn less often.
+
 ## 0.19.0 - 2026-12-27
 Food and water are sold as a number of stacks for a price. It works together with older versions.
 
