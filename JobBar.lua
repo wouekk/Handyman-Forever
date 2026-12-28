@@ -42,7 +42,8 @@ local function buildPopup()
     popup.yes:SetPoint("BOTTOMLEFT", 68, 14)
     popup.no = T.Button(popup.body, "", nil, 30, function() if now and not early(popup) then B.Close(now.onNo) end end, "quiet")
     popup.no:SetPoint("LEFT", popup.yes, "RIGHT", 6, 0)
-    -- a third one, for a click that leaves the popup open. o.extra: { label, after, click() }
+    -- a third one, for a click that leaves the popup open. o.extra: { label, after, glyph, click() },
+    -- and click() says whether it is used up now
     popup.more = T.Button(popup.body, "", nil, 30, function(self)
         local x = now and now.extra
         if not x or early(popup) or not x.click() then return end
@@ -79,6 +80,7 @@ local function show(o, update)
     popup.no:SetShown(o.no ~= nil)
     popup.more:SetShown(o.extra ~= nil)
     if o.extra then
+        popup.more.glyph:SetGlyph(o.extra.glyph or "whisper")
         popup.more:SetLabel(o.extra.used and o.extra.after or o.extra.label)
         popup.more:SetEnabled(not o.extra.used)
     end
@@ -175,6 +177,13 @@ E.On("HIDE", function(key)
 end)
 E.RegisterEvent("PLAYER_REGEN_ENABLED", nextUp)
 
+-- Services that only work for somebody in my group: their popup has Invite too
+local GROUP = { po = true, tp = true, su = true }
+local function inviteLead(row)
+    if row.unclear or not GROUP[row.code] or E.InGroupWith(row.key) then return nil end
+    return { label = "Invite", glyph = "addplayer", click = function() J.InviteLead(row) end }
+end
+
 -- A new customer in chat or by whisper
 E.On("LEAD", function(row, new)
     if not (row and new and (E.char.open or row.market) and E.P.popups) then return end
@@ -185,6 +194,7 @@ E.On("LEAD", function(row, new)
         icon = J.Icon(row), row = row, key = row.key, id = (row.won and "won " or "lead ") .. row.id, must = row.won,
         valid = function() return E.Reader.wanted[row.id] ~= nil end,
         yes = "Reply", onYes = function() J.Reply(E.Reader.wanted[row.id] or row) end,
+        extra = inviteLead(row),
         no = "Skip", onNo = function() E.Reader.Drop(E.Reader.wanted[row.id] or row) end,
     })
 end)

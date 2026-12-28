@@ -1,5 +1,8 @@
 # Handyman changelog
 
+## 0.24.0 - 2026-12-28
+- The popup for a new customer who wants a portal or a summon has an Invite button. One click takes the job, opens their tab in the whisper window and invites them.
+
 ## 0.23.0 - 2026-12-28
 Serve a customer from the whisper window.
 

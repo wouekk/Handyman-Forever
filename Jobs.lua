@@ -181,6 +181,16 @@ function J.Invite(d)
     if E.InGroupWith(d.key) then E.Print("%s is already in your group.", d.name) else E.Invite(d.addr) end
 end
 
+-- The Invite button on a new customer's popup: they are my customer now, their tab
+-- opens, and the invite goes out. Nothing is whispered.
+function J.InviteLead(row)
+    row = E.Reader.wanted[row.id] or row
+    J.Take(row)
+    if row.demo then return end
+    E.Talk.Open(row, not row.unclear and J.What(row) or nil)
+    E.Talk.Invite()
+end
+
 -- I opened a portal for them. The job takes the city's name where they had named none.
 function J.Opened(job, id)
     job.opened = job.opened or {}
