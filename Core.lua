@@ -494,7 +494,8 @@ function E.InitDB()
         recipes = {},         -- [service code] = { [spellID] = name }
         groups = {},          -- [service code] = { [spellID] = the heading it is under }
         jobs = {},            -- work taken on, kept over a /reload
-        adverts = {},         -- [channel kind] = { text, from }: my own adverts
+        adverts = {},         -- [channel kind] = { text, from, parts }: my own adverts (Offer.lua)
+        oldAdverts = {},      -- [channel kind] = my own text that gave way to a new pick
         open = false,
         adSkip = {},          -- [service code] = true: not in the advert
         orders = {},          -- services I asked others for

@@ -289,8 +289,6 @@ end
 -------------------------------------------------------------------------------
 --  Job bar
 -------------------------------------------------------------------------------
-local bar
-
 -- The spell this job needs, by name in this client's language
 function B.CastFor(job)
     local s = S.byCode[job.code]
@@ -299,6 +297,7 @@ function B.CastFor(job)
         local name = job.dest and (E.char.recipes.po or {})[job.dest]
         return name, name and "Open portal" or "Which portal?"
     end
+    if job.code == "po" then return nil, "Cast portal" end       -- the city is picked in the menu under it
     if s.cast then
         return S.SpellName(s.cast), job.code == "lo" and "Pick Lock" or job.code == "su" and "Summon" or ("Open " .. s.name)
     end
@@ -324,7 +323,7 @@ end
 local TIPS = {
     en = "They put the item in the bottom trade slot. Pick the enchant, then click that slot.",
     lo = "They put the box in the bottom trade slot. Click Pick Lock, then that slot.",
-    po = "Cast the portal once they are next to you.",
+    po = "Once they are next to you, cast the portal and pick the city.",
     fw = "Conjure, then trade it over.",
     su = "They must be in your group. Two others click the portal with you.",
 }
@@ -341,6 +340,119 @@ local function travel(job)
     if not E.Plain(E.Call(IsResting)) then return nil, "Go to an inn or city yourself first. The scroll only works while you rest." end
     return unit
 end
+
+-------------------------------------------------------------------------------
+--  The portal menu under the cast button: my faction's cities, each a secure
+--  button of its own that casts its portal. Like the bar it only changes out of
+--  combat, and a fight closes it.
+-------------------------------------------------------------------------------
+local bar
+local menu
+local MENU, CITY = 236, 36
+local ART = { [10059] = "StormWind", [11416] = "IronForge", [11419] = "Darnassus", [11417] = "Orgrimmar", [11418] = "UnderCity", [11420] = "ThunderBluff" }
+-- only where the game has no name for a portal I haven't learned
+local NAME = { [10059] = "Stormwind", [11416] = "Ironforge", [11419] = "Darnassus", [11417] = "Orgrimmar", [11418] = "Undercity", [11420] = "Thunder Bluff" }
+
+local function city(id)
+    if not S.SpellName(id) and not S.Knows("po", id) then return NAME[id] end
+    return (S.Label("po", id):gsub("^[^:]+: ", ""))
+end
+
+-- What the menu shows for a job, or nil when its button casts by itself
+local function portals(job)
+    if job.unclear or not (job.code == "po" or job.code == "tp" and job.there) then return nil end
+    local known, wants, out, any = E.char.recipes.po or {}, {}, {}, false
+    if job.code == "tp" then
+        if job.dest then wants[job.dest] = true end
+    else
+        for _, id in ipairs(job.recipes or { job.recipe }) do wants[id] = id ~= 0 or nil end
+        if not next(wants) then
+            local _, id = S.Guess("po", job.text)
+            if id then wants[id] = true end
+        end
+    end
+    for i, id in ipairs(S.Portals()) do
+        out[i] = { id = id, name = city(id), spell = known[id], wanted = wants[id], opened = job.opened and job.opened[id] }
+        any = any or known[id] ~= nil
+    end
+    table.sort(out, function(a, b) return a.name < b.name end)
+    return any and out or nil
+end
+
+local function fold()
+    if menu and menu:IsShown() and not InCombatLockdown() then menu:Hide() end
+end
+
+local function cityRow(i)
+    local r = CreateFrame("Button", "Handyman_Portal" .. i, menu, "SecureActionButtonTemplate")
+    r:SetSize(MENU - 8, CITY)
+    r:SetPoint("TOPLEFT", 4, -4 - (i - 1) * CITY)
+    r:RegisterForClicks("AnyUp", "AnyDown")
+    r.icon = T.Icon(r, 26)
+    r.icon:SetPoint("LEFT", 6, 0)
+    r.name = T.Text(r, "strong")
+    r.name:SetPoint("LEFT", 42, 0)
+    r.name:SetWidth(100)
+    r.note = T.Text(r, "cap", "faint", "RIGHT")
+    r.note:SetPoint("RIGHT", -10, 0)
+    r.bar = T.Fill(r, "ARTWORK", "accent", 1)
+    r.bar:SetWidth(3)
+    r.bar:SetPoint("TOPLEFT", 0, -4); r.bar:SetPoint("BOTTOMLEFT", 0, 4)
+    T.OnAccent(function(cr, cg, cb) r.bar:SetVertexColor(cr, cg, cb, 1) end)
+    T.Hover(r)
+    -- after the cast, on the way up: the game casts on one of the two, as the player set it
+    r:SetScript("PostClick", function(self, _, down) if not down and self.spell then fold() end end)
+    return r
+end
+
+local function buildMenu()
+    menu = CreateFrame("Frame", "Handyman_PortalMenu", bar.body)
+    menu:SetFrameLevel(bar:GetFrameLevel() + 20)
+    menu:EnableMouse(true)
+    menu:SetClampedToScreen(true)
+    menu:Hide()
+    menu.rows = {}
+    T.Panel(menu)
+end
+
+local function fillMenu(list)
+    for i = 1, max(#list, #menu.rows) do
+        local r, it = menu.rows[i] or cityRow(i), list[i]
+        menu.rows[i] = r
+        r:SetShown(it ~= nil)
+        if it then
+            r.spell = it.spell
+            r:SetAttribute("type", it.spell and "spell" or nil)
+            r:SetAttribute("spell", it.spell)
+            r.icon:SetTexture("Interface\\Icons\\Spell_Arcane_Portal" .. ART[it.id])
+            r.icon:SetAlpha(it.spell and 1 or 0.4)
+            r.name:SetText(it.name)
+            T.Color(r.name, it.spell and "text" or "faint")
+            r.note:SetText(not it.spell and "Not learned" or it.opened and "Opened" or it.wanted and "Asked for" or "")
+            r.bar:SetShown(it.wanted == true)
+        end
+    end
+    menu:SetSize(MENU, #list * CITY + 8)
+end
+
+-- The cast button folds it out and in. Where the screen ends below, it opens upwards.
+local function unfold()
+    if InCombatLockdown() or early(bar) or not bar.job or not J.Has(bar.job) then return end
+    local list = portals(bar.job)
+    if not list then return end
+    if not menu then buildMenu() end
+    if menu:IsShown() then fold() return end
+    fillMenu(list)
+    menu:ClearAllPoints()
+    if (bar:GetBottom() or 0) > menu:GetHeight() + 8 then menu:SetPoint("TOPLEFT", bar.cast, "BOTTOMLEFT", 0, -4)
+    else menu:SetPoint("BOTTOMLEFT", bar.cast, "TOPLEFT", 0, 4) end
+    menu:Show()
+end
+
+-- A click anywhere else closes it
+E.RegisterEvent("GLOBAL_MOUSE_DOWN", function()
+    if menu and menu:IsShown() and not menu:IsMouseOver() and not bar.cast:IsMouseOver() then fold() end
+end)
 
 local BAR = 372
 -- The job on display. In combat the bar can't change, so it can be one that is done already.
@@ -400,7 +512,11 @@ local function build()
     cast:SetPoint("BOTTOMLEFT", 16, 14)
     cast:RegisterForClicks("AnyUp", "AnyDown")
     T.Dress(cast, "", "gold")
+    cast.fold = T.Glyph(cast, "down", 14, "ink", "OVERLAY")
+    cast.fold:SetPoint("RIGHT", -8, 0)
+    cast:SetScript("PostClick", function(self, _, down) if not down and self.menu then unfold() end end)
     bar.cast = cast
+    bar:HookScript("OnHide", fold)
 
     bar.trade = T.Button(bar.body, "Trade", 64, 30, act(function(j)
         local unit = E.UnitFor(j.key)
@@ -455,7 +571,7 @@ local function refresh()
     end
     B.closed = nil
     if not bar then build() end
-    if bar.job ~= job then bar.job, bar.born = job, GetTime() end
+    if bar.job ~= job then bar.job, bar.born = job, GetTime(); fold() end
     inFight(false)
     bar.icon:SetTexture(J.Icon(job))
     bar.head:SetText(J.Title(job))
@@ -482,14 +598,20 @@ local function refresh()
         local place = job.dest and S.Label("po", job.dest):gsub("^[^:]+: ", "")
         if place then bar.line:SetText(bar.line:GetText() .. ", to " .. place) end
         if job.there then
-            bar.tip:SetText(spell and "You are with them. Open the portal, they click it." or "You are with them. Pick their portal with the arrows above.")
+            bar.tip:SetText(spell and "You are with them. Open the portal, they click it." or "You are with them. Open a portal and pick their city.")
         else
             unit, missing = travel(job)
             bar.tip:SetText(missing or "Takes you to them. They must be resting in an inn or city too.")
             spell, label = nil, "Go to them"
         end
     end
-    local ready = spell or unit
+    local list = portals(job)
+    if list then spell, label = nil, job.code == "tp" and "Open portal" or "Cast portal" end
+    bar.cast.menu = list ~= nil
+    bar.cast.fold:SetShown(list ~= nil)
+    bar.cast.text:SetPoint("CENTER", list and -8 or 0, 0)
+    if menu and menu:IsShown() then if list then fillMenu(list) else fold() end end
+    local ready = spell or unit or list
     bar.cast:SetAttribute("type", unit and "item" or spell and "spell" or nil)
     bar.cast:SetAttribute("item", unit and "item:" .. S.byCode.tp.item or nil)
     bar.cast:SetAttribute("unit", unit)
@@ -502,7 +624,7 @@ B.Refresh = function()
     if InCombatLockdown() then inFight(true) end
     E.RunOutOfCombat(refresh)
 end
-E.RegisterEvent("PLAYER_REGEN_DISABLED", function() inFight(true); dim(true) end)
+E.RegisterEvent("PLAYER_REGEN_DISABLED", function() fold(); inFight(true); dim(true) end)
 E.RegisterEvent("PLAYER_REGEN_ENABLED", function() dim(false); refresh() end)
 
 -- "Portal with pickup" moves on by itself: party, rest and scrolls change what the
@@ -520,10 +642,16 @@ E.RegisterEvent("UNIT_SPELLCAST_SUCCEEDED", function(unit, _, spell)
     end
 end)
 
--- Several portals in one job: each one cast brings up the next
+-- A portal of mine is up: the job on the bar knows it
+E.RegisterEvent("UNIT_SPELLCAST_SUCCEEDED", function(unit, _, spell)
+    local j, id = active(), E.Num(spell)
+    if j and id and ART[id] and E.Str(unit) == "player" and portals(j) then J.Opened(j, id) end
+end)
+
+-- Several things in one job: each one cast brings up the next
 E.RegisterEvent("UNIT_SPELLCAST_SUCCEEDED", function(unit, _, spell)
     local j = active()
-    if not j or not j.recipes or S.byCode[j.code].cast or E.Str(unit) ~= "player" then return end
+    if not j or not j.recipes or j.code == "po" or S.byCode[j.code].cast or E.Str(unit) ~= "player" then return end
     local step = j.step or 1
     if E.Num(spell) == j.recipes[step] then
         j.step = step % #j.recipes + 1

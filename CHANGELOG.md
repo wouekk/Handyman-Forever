@@ -1,5 +1,16 @@
 # Handyman changelog
 
+## 0.21.0 - 2026-12-28
+- Every offer you post starts with the tag [Handyman]. Players who have Handyman see the tag in gold in Trade and Services, for your offers and everybody else's. The game doesn't let anyone send colours, so other players see it in the normal chat colour.
+
+## 0.20.0 - 2026-12-28
+A portal menu, a clear Invite button, and an offer text that keeps up. It works together with older versions.
+
+- Cast portal now unfolds a small menu with your faction's cities. Click one to cast its portal. The city your customer asked for is marked, and portals you haven't learned are greyed out.
+- The whisper window has a clear Invite button, and so does every customer on the Post offer page.
+- Your offer text changes by itself when you pick other services, recipes, prices or a meeting place, also when you added words of your own around it, and also while the Edit text window is open.
+- If you rewrote the list of services yourself, Handyman writes a new text at your next pick and keeps yours. Edit text has a button to bring it back.
+
 ## 0.19.1 - 2026-12-27
 Smoother play. It works together with older versions.
 

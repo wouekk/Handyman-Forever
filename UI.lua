@@ -37,6 +37,7 @@ function UI.Rows()
     return rows
 end
 
+local WORDS = 254           -- room for the name beside five small buttons
 local function customerRow(parent)
     local r = CreateFrame("Button", nil, parent)
     r.inset = 60
@@ -55,10 +56,10 @@ local function customerRow(parent)
     r.icon:SetPoint("LEFT", 14, 0)
     r.name = T.Text(r, "strong")
     r.name:SetPoint("TOPLEFT", 60, -10)
-    r.name:SetWidth(262)
+    r.name:SetWidth(WORDS)
     r.sub = T.Text(r, "sub", "dim")
     r.sub:SetPoint("TOPLEFT", 60, -29)
-    r.sub:SetWidth(262)
+    r.sub:SetWidth(WORDS)
     r.no = T.IconButton(r, "close", 28, function() if r.f2 then r.f2() end end, nil, "red")
     r.no:SetPoint("RIGHT", -10, 0)
     r.yes = T.Button(r, "", 72, 28, function() if r.f1 then r.f1() end end)
@@ -69,10 +70,12 @@ local function customerRow(parent)
         local d = r.item.job or r.item.lead
         E.Talk.Open(d, not d.unclear and J.What(d) or nil)
     end, "Open the whisper window.")
+    r.invite = T.IconButton(r, "addplayer", 28, function() J.Invite(r.item.job or r.item.lead) end, "Invite them to your group.")
+    r.invite:SetPoint("RIGHT", r.talk, "LEFT", -2, 0)
     T.On(r, "OnClick", function(self)
         if self.item.lead then R.Hide(self.item.lead) end
     end)
-    T.Hover(r, r.no, r.yes, r.show, r.talk)
+    T.Hover(r, r.no, r.yes, r.show, r.talk, r.invite)
     T.Tip(r.no, function(_, t) T.TipLine(t, r.item.job and "Drop this job" or "Skip this player") end)
     T.Tip(r.yes, function(_, t)
         T.TipLine(t, r.item.job and "Finished: moves the job and its gold to History." or "Opens a whisper to them. You write it.", "text", true)
@@ -97,6 +100,7 @@ local function fillCustomer(r, it)
     r.mark:SetShown(job and true or false)
     r.show:SetShown(job and true or false)
     r.talk:SetShown(not d.demo)
+    r.invite:SetShown(not d.demo and not E.InGroupWith(d.key))
     r.talk:SetPoint("RIGHT", job and r.show or r.yes, "LEFT", -2, 0)
     r.icon:SetTexture(J.Icon(d))
     r.name:SetText(("|cff%s%s|r  %s"):format(E.ClassHex(d.class), d.name, J.What(d)))
@@ -226,6 +230,7 @@ local function refreshHero()
     local open, wait, offered = E.char.open, O.Wait(), #S.Offered()
     local place, places = O.Place()
     local text = O.Text(false, place)
+    text = O.Shown(text) or text
     local ready = wait == 0
     -- closed: open quietly. Open with the small bar closed: bring it back.
     work.quiet:SetShown(open and not E.P.offerBar or place and offered > 0 and not open and ready)
@@ -259,8 +264,7 @@ local function refreshHero()
     end
     local on = not (open and (not ready or offered > 0 and not place))
     if work.main.on ~= on then work.main.on = on; work.main:SetEnabled(on) end
-    work.subject:SetLabel(O.Own(place) and "My own text" or O.Subject())
-    work.subject:SetEnabled(not O.Own(place))
+    work.subject:SetLabel(O.Subject())
     work.place:SetLabel(O.PlaceNames())
 end
 

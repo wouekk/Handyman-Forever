@@ -563,6 +563,14 @@ function T.Button(parent, text, width, height, onClick, kind, glyph)
     return b
 end
 
+-- The ground of a menu
+function T.Panel(f)
+    T.Slice(f, "shadow", 26, 0.47, "BACKGROUND", -8, 14):SetColor({ 0, 0, 0 }, 0.7)
+    round(f, "bottom", 1, -2)
+    round(f, "card", 1, -1)
+    edge(f, "line", 0.6, 0)
+end
+
 -- A button that opens a menu with ticks. rows() gives { label, note, tip, on, dead, click }.
 -- One menu is open at a time; a click anywhere else closes it.
 local menu
@@ -577,10 +585,7 @@ local function buildMenu()
     menu.panel = CreateFrame("Frame", nil, menu)
     menu.panel:EnableMouse(true)
     menu.panel:SetClampedToScreen(true)
-    T.Slice(menu.panel, "shadow", 26, 0.47, "BACKGROUND", -8, 14):SetColor({ 0, 0, 0 }, 0.7)
-    round(menu.panel, "bottom", 1, -2)
-    round(menu.panel, "card", 1, -1)
-    edge(menu.panel, "line", 0.6, 0)
+    T.Panel(menu.panel)
     menu.rows = {}
 end
 

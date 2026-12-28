@@ -12,7 +12,10 @@ local O = {}
 E.Offer = O
 
 O.GAP = 180            -- seconds between adverts in the same channel
-O.MAX = 250            -- bytes in one chat line
+-- In front of every offer. The game lets nobody send a colour, so it goes out as
+-- plain words and every Handyman paints it for its own player (O.Shown).
+local TAG = "[Handyman] "
+O.MAX = 250 - #TAG     -- bytes for the offer itself in one chat line
 
 function O.SetOpen(on)
     if on and #S.Offered() == 0 then
@@ -30,6 +33,7 @@ function O.Changed()
         O.SetOpen(false)
         E.Print("Nothing is on offer now, so you are closed.")
     end
+    O.Reselect()
     E.Fire("OPEN")
 end
 
@@ -58,14 +62,30 @@ local function short(code, id)
     return (S.Label(code, id):gsub("^[^:]+: ", ""))
 end
 
--- The line Handyman writes. place: one of O.Places(); without one, everything
--- that is ticked. bare: without my skill numbers, to compare two lines.
-function O.Auto(noLink, place, bare)
+-- What Handyman fills in, in this order, and my own words around it: a text is a
+-- row of words and of the numbers of these three. Nothing of mine: just the three.
+local LIST, WHERE, TAIL = 1, 2, 3
+local PLAIN = { "WTS ", LIST, WHERE, TAIL }
+
+local function join(parts, fill)
+    local out = ""
+    for _, p in ipairs(parts) do
+        local t = fill[p] or p
+        if fill[p] and out:find("[.!?]$") then t = t:gsub("^%. ?", " ") end      -- "Cheap!" and ". Whisper me!"
+        out = out .. t
+    end
+    return out
+end
+
+-- The line for a channel, and what it was filled in with. place: one of O.Places();
+-- without one, everything that is ticked. bare: without my skill numbers, to compare
+-- two lines. own: my own words around it.
+local function write(noLink, place, bare, own)
     local list = {}
     for _, s in ipairs(S.Offered()) do
         if O.InAdvert(s.code) and (not place or fits(s, place)) then list[#list + 1] = s end
     end
-    if #list == 0 then return "" end
+    if #list == 0 then return "", { "", "", "" } end
     local parts, craft = {}, false
     for i, s in ipairs(list) do
         local rank, on = S.mine[s.code].rank, S.OnList(s.code)
@@ -96,7 +116,7 @@ function O.Auto(noLink, place, bare)
     local where = spot and E.Places.Name(spot)
     where = where and ". Meet at " .. where or ""
     if fee then where = where .. ". I can come to your inn" .. (fee > 0 and " (+" .. E.Money(fee) .. ")" or "") end
-    local tail = where .. (craft and ". Your mats, tips welcome. Whisper me!" or ". Whisper me!")
+    local fill = { [WHERE] = where, [TAIL] = craft and ". Your mats, tips welcome. Whisper me!" or ". Whisper me!" }
     local function whole()
         local out = {}
         for i, p in ipairs(parts) do
@@ -107,7 +127,8 @@ function O.Auto(noLink, place, bare)
             end
             out[i] = t
         end
-        return "WTS " .. table.concat(out, "; ") .. tail
+        fill[LIST] = table.concat(out, "; ")
+        return join(own or PLAIN, fill)
     end
     while #parts > 1 and #whole() > O.MAX do parts[#parts] = nil end
     -- my recipe list as a link anybody can click, where it still fits
@@ -128,13 +149,22 @@ function O.Auto(noLink, place, bare)
             end
         end
     end
-    return whole()
+    return whole(), fill
+end
+
+-- The line Handyman writes
+function O.Auto(noLink, place, bare)
+    return (write(noLink, place, bare))
 end
 
 -------------------------------------------------------------------------------
 --  My own text, one per kind of channel. It holds no escape codes: the game
 --  refuses a line with broken ones, and a recipe link is only good for one
 --  session. "[Enchanting]" stands for the link.
+--  It follows what I pick: own.parts are my words around the list of services, the
+--  meeting place and the ending, and those three are always written fresh. A text
+--  in which I changed the list itself has no parts. It gives way to Handyman's line
+--  at the next pick, and waits in E.char.oldAdverts in case I want it back.
 -------------------------------------------------------------------------------
 function O.Own(place) return place and E.char.adverts[place.kind] end
 
@@ -161,11 +191,47 @@ function O.Linked(text, noLink)
     end))
 end
 
--- Handyman's line as text that can be edited. Where nothing I offer belongs in
--- that channel, all I offer: there is always something to start from.
-function O.Editable(place)
-    local line = O.Auto(false, place)
-    return ((line ~= "" and line or O.Auto(false)):gsub("|c.-|H.-|h(.-)|h|r", "%1"))
+local function plain(line) return (line:gsub("|c.-|H.-|h(.-)|h|r", "%1")) end
+
+-- Handyman's line as text that can be edited, and what it was filled in with. Where
+-- nothing I offer belongs in that channel, all I offer: there is always something to
+-- start from.
+function O.Editable(place, parts)
+    local line, fill = write(false, place, false, parts)
+    if line == "" then line, fill = write(false, nil, false, parts) end
+    return plain(line), { plain(fill[LIST]), fill[WHERE], fill[TAIL] }
+end
+
+-- My own words around what Handyman filled in, or nil when the list is no longer in there
+function O.Parts(text, fill)
+    local a, b = text:find(fill[LIST], 1, true)
+    if not a or fill[LIST] == "" then return nil end
+    local parts, rest = { text:sub(1, a - 1), LIST }, text:sub(b + 1)
+    local function slot(which)
+        a, b = rest:find(fill[which], 1, true)
+        if not a then return end
+        parts[#parts + 1], parts[#parts + 2] = rest:sub(1, a - 1), which
+        rest = rest:sub(b + 1)
+    end
+    if fill[WHERE] ~= "" then
+        slot(WHERE)
+        slot(TAIL)
+    else                     -- no place yet: one picked later goes before the ending, else to the end
+        slot(TAIL)
+        if parts[#parts] == TAIL then table.insert(parts, #parts, WHERE)
+        else
+            parts[#parts + 1], parts[#parts + 2] = rest, WHERE
+            rest = ""
+        end
+    end
+    parts[#parts + 1] = rest
+    return parts
+end
+
+-- My own text as it reads now
+function O.OwnText(place)
+    local own = O.Own(place)
+    return own and (own.parts and O.Editable(place, own.parts) or own.text)
 end
 
 -- What becomes of the [names] in a text: "unread" and the profession when its recipe
@@ -187,13 +253,15 @@ function O.LinkProblem(text)
     end
 end
 
--- An empty text, or the one Handyman writes anyway, is no text of my own
-function O.SetOwn(place, text)
+-- An empty text, or the one Handyman writes anyway, is no text of my own.
+-- fill: what Handyman had filled in when I started from it
+function O.SetOwn(place, text, fill)
     text = E.Clean(text, O.MAX)
-    if text == "" or text == O.Editable(place) then
+    local auto, now = O.Editable(place)
+    if text == "" or text == auto then
         E.char.adverts[place.kind] = nil
     else
-        E.char.adverts[place.kind] = { text = text, from = O.Auto(true, place, true) }
+        E.char.adverts[place.kind] = { text = text, from = O.Auto(true, place, true), parts = O.Parts(text, now) or fill and O.Parts(text, fill) }
     end
     E.Fire("OPEN")
 end
@@ -207,10 +275,10 @@ local function unranked(line)
     return line
 end
 
--- What I offer changed after I wrote my text
+-- What I offer changed after I wrote my text, and the text can't follow by itself
 function O.Stale(place)
     local own = O.Own(place)
-    if not own then return false end
+    if not own or own.parts then return false end
     local from = unranked(own.from)
     return from ~= O.Auto(true, place, true) and from ~= unranked(O.Auto(true, place))
 end
@@ -218,9 +286,59 @@ end
 -- The line that goes out: mine where I wrote one. A channel that nothing on
 -- offer belongs in stays without an advert, my text or not.
 function O.Text(noLink, place)
-    local auto, own = O.Auto(noLink, place), O.Own(place)
-    return own and auto ~= "" and O.Linked(own.text, noLink) or auto
+    local auto, own = O.Auto(noLink, place), O.OwnText(place)
+    local line = own and auto ~= "" and O.Linked(own, noLink) or auto
+    -- a text written before the tag came can be too long for both
+    return line ~= "" and line:sub(1, #TAG - 1) ~= TAG:sub(1, -2) and #line + #TAG <= 255 and TAG .. line or line
 end
+
+-- An offer as Handyman shows it, with the tag in gold. nil: there is no tag in front
+function O.Shown(text)
+    local rest = text:sub(1, #TAG) == TAG and text:sub(#TAG)
+    return rest and "|cfff0c869[Handyman]|r" .. rest or nil
+end
+
+-- The same for offers in the chat window, mine and those of others. Lines without the
+-- tag, and lines the game keeps from addons, are handed back untouched.
+E.On("LOGIN", function()
+    local add = ChatFrameUtil and ChatFrameUtil.AddMessageEventFilter or ChatFrame_AddMessageEventFilter
+    if type(add) ~= "function" then return end
+    E.Call(add, "CHAT_MSG_CHANNEL", function(_, _, text, ...)
+        text = E.Str(text)
+        text = text and O.Shown(text)
+        if text then return false, text, ... end
+        return false
+    end)
+end)
+
+-- I picked something else: services, recipes, prices, or where we meet. A text that
+-- can't follow makes room for Handyman's line.
+function O.Reselect()
+    local gone
+    for kind, own in pairs(E.char.adverts) do
+        local place = { kind = kind }
+        if own.parts then own.text = O.OwnText(place)
+        elseif O.Stale(place) and O.Auto(true, place) ~= "" then
+            E.char.oldAdverts[kind] = own.text
+            E.char.adverts[kind] = nil           -- taking one out while going over them is allowed
+            gone = true
+        end
+    end
+    if gone then E.Print("Your offer text now shows what you picked. Your own text is kept: Edit text, then Bring back my text.") end
+end
+
+-- Texts from before 0.20.0, which still match what is on offer, learn to follow
+E.On("LOGIN", function()
+    E.After(5, function()
+        for kind, own in pairs(E.char.adverts) do
+            local place = { kind = kind }
+            if not own.parts and not O.Stale(place) then
+                local _, fill = O.Editable(place)
+                own.parts = O.Parts(own.text, fill)
+            end
+        end
+    end)
+end)
 
 -------------------------------------------------------------------------------
 --  Where. Blizzard's advertising rules (support article 187406, read 25 Dec
@@ -321,6 +439,8 @@ function O.Nowhere()
         .. " a capital city, and this changes by itself when you enter one.", true
 end
 
+local function gold(text) return O.Shown(text) or text end
+
 -- Called from a click only. p: a channel from O.Queue()
 function O.Post(p)
     if #S.Offered() == 0 then E.Print("Switch on at least one service first.") return end
@@ -331,7 +451,7 @@ function O.Post(p)
     if not p then E.Print((O.Nowhere())) return end
     if wait(p) > 0 then E.Print("You can post in %s again in %d seconds.", p.name, wait(p)) return end
     if E.Test.on then            -- trying things out stays private
-        E.Print("Test, not posted in " .. p.name .. ": " .. O.Text(false, p))
+        E.Print("Test, not posted in " .. p.name .. ": " .. gold(O.Text(false, p)))
         return
     end
     -- should the game refuse the recipe link, the plain line goes instead
@@ -371,6 +491,7 @@ function O.ServiceMenu()
         out[i] = { label = s.name, note = #S.OnList(s.code) .. " offered", on = on(s), click = function()
             if on(s) and only(list, on) then return end
             E.char.adSkip[s.code] = on(s) or nil
+            O.Reselect()
             E.Fire("OPEN")
         end }
     end
@@ -418,7 +539,7 @@ local function build()
     T.Tip(bar.ad, function(_, t)
         local p = O.Place()
         t:AddLine(p and "Posts this in " .. p.name or "No channel to post in")
-        t:AddLine(p and O.Text(false, p) or (O.Nowhere()), 1, 1, 1, true)
+        t:AddLine(p and gold(O.Text(false, p)) or (O.Nowhere()), 1, 1, 1, true)
     end)
     bar.ad:SetMotionScriptsWhileDisabled(true)
     bar.open = T.Button(bar.body, "", 100, 28, function() E.UI.Toggle() end, "plain")

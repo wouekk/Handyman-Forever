@@ -96,7 +96,7 @@ function L.Spot() return meet().spot end
 -- What I ask for the way, or nil when I don't travel
 function L.Fee() return meet().come and meet().fee or nil end
 
-local function mineChanged() E.Fire("PLACE") E.Fire("OPEN") end
+local function mineChanged() E.Offer.Reselect() E.Fire("PLACE") E.Fire("OPEN") end
 
 function L.SetSpot(spot) meet().spot = spot; mineChanged() end
 function L.SetHere()

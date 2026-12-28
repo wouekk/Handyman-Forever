@@ -14,6 +14,7 @@ local K = {}
 E.Talk = K
 
 local LINES, PEOPLE, TABS = 60, 30, 3
+local INVITED = 10        -- seconds the button says so after a click
 -- [key] = { key, addr, name, class, about, lines = { { mine, text, at } }, at, new, open (has a tab or waits
 -- for one), draft, onSent, trying = { text, at }: sent, and the game hasn't said yet that it arrived }
 local people = {}
@@ -217,15 +218,23 @@ local function build()
     end
     win.close = T.IconButton(win.body, "close", 24, function() closeTab(current) end, "Close this talk")
     win.close:SetPoint("TOPRIGHT", -10, -10)
-    win.invite = T.IconButton(win.body, "addplayer", 24, function() E.Jobs.Invite(people[current]) end, "Invite them to your group.")
-    win.invite:SetPoint("RIGHT", win.close, "LEFT", -2, 0)
     local l = T.Line(win.body, 0.34)
     l:SetPoint("TOPLEFT", 0, -40); l:SetPoint("TOPRIGHT", 0, -40)
     win.about = T.Text(win.body, "sub", "faint")
-    win.about:SetPoint("TOPLEFT", 18, -50)
-    win.about:SetWidth(380)
+    win.about:SetPoint("TOPLEFT", 18, -52)
+    win.about:SetWidth(262)
+    win.invite = T.Button(win.body, "Invite", 104, 26, function()
+        local p = people[current or ""]
+        if not p then return end
+        p.invited = GetTime()
+        E.Jobs.Invite(p)
+        refresh()
+        E.After(INVITED + 0.1, refresh)
+    end, "plain", "addplayer")
+    win.invite:SetPoint("TOPRIGHT", -14, -46)
+    T.Tip(win.invite, function(_, t) T.TipLine(t, "Invite them to your group.", "text", true) end)
     win.log = CreateFrame("ScrollingMessageFrame", nil, win.body)
-    win.log:SetPoint("TOPLEFT", 18, -72)
+    win.log:SetPoint("TOPLEFT", 18, -80)
     win.log:SetPoint("BOTTOMRIGHT", -18, 56)
     T.Font(win.log, "body")
     win.log:SetJustifyH("LEFT")
@@ -271,8 +280,19 @@ function refresh()
         end
     end
     local p = people[current or ""]
+    if p then
+        local grouped = E.InGroupWith(p.key)
+        local waits = p.invited and GetTime() - p.invited < INVITED
+        win.invite:SetLabel(grouped and "In group" or waits and "Invited" or "Invite")
+        win.invite:SetEnabled(not grouped and not waits)
+        local job = E.Jobs.Find(p.key)
+        if job and not job.unclear then p.about = E.Jobs.What(job) end
+    end
     win.about:SetText(p and ("|cff%s%s|r%s"):format(E.ClassHex(p.class), p.name, p.about and ", " .. p.about or "") or "")
 end
+
+E.On("JOBS", function() refresh() end)
+E.RegisterEvent("GROUP_ROSTER_UPDATE", function() refresh() end)
 
 -- When we last wrote to each other
 function K.Last(key)

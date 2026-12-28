@@ -144,7 +144,7 @@ function J.Icon(d) return d.unclear and "Interface\\Icons\\INV_Misc_QuestionMark
 -- They want something else of the same service, or say what they want at last
 local function merge(job, row)
     if job.market and not row.market then return end          -- what we agreed on the market stands
-    job.wish, job.step, job.dest, job.there, job.unclear = nil, nil, nil, nil, row.unclear
+    job.wish, job.step, job.dest, job.there, job.opened, job.unclear = nil, nil, nil, nil, nil, row.unclear
     job.code, job.what, job.recipe, job.recipes, job.text = row.code, row.guess, row.recipe, row.recipes, row.text or ""
     job.price, job.market = row.price or S.Price(row.code, row.recipe), row.market
     job.come = row.come
@@ -179,6 +179,18 @@ end
 function J.Invite(d)
     if d.demo then return end
     if E.InGroupWith(d.key) then E.Print("%s is already in your group.", d.name) else E.Invite(d.addr) end
+end
+
+-- I opened a portal for them. The job takes the city's name where they had named none.
+function J.Opened(job, id)
+    job.opened = job.opened or {}
+    job.opened[id] = true
+    if job.code == "tp" then job.dest = job.dest or id
+    elseif (job.recipe or 0) == 0 and not job.recipes then
+        job.recipe, job.what = id, S.Label("po", id)
+        if not job.market and (job.paid or 0) == 0 then job.price = S.Price("po", id) end
+    end
+    changed()
 end
 
 -- Somebody standing next to me
