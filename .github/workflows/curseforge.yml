@@ -1,0 +1,62 @@
+# Sends a version to CurseForge when its tag is pushed.
+# The tag is the version in Handyman.toc, with "-beta" or "-alpha" after it
+# for a beta or alpha file: 1.2.3, 1.2.3-beta.
+# Any other run only checks the setup and uploads nothing.
+name: CurseForge
+
+on:
+  push:
+    tags: ["[0-9]*"]
+    branches: [main]
+    paths: [".github/workflows/curseforge.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # Shown on the CurseForge project page under "About Project".
+  CF_PROJECT_ID: ""
+
+jobs:
+  curseforge:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check the setup
+        env:
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          if [[ -z "$CF_PROJECT_ID" && "$GITHUB_REF" != refs/tags/* ]]; then
+            echo "::notice::Not set up yet: CF_PROJECT_ID is empty."; exit 0
+          fi
+          [[ "$CF_PROJECT_ID" =~ ^[0-9]+$ ]] || fail "CF_PROJECT_ID is not set in this file."
+          [[ -n "$CF_API_TOKEN" ]] || fail "The repository secret CF_API_TOKEN is missing."
+          curl -sS --fail --retry 3 -H "X-Api-Token: $CF_API_TOKEN" \
+            https://wow.curseforge.com/api/game/wow/versions -o "$RUNNER_TEMP/versions.json" \
+            || fail "CurseForge did not accept the token."
+          # 88568 is CurseForge's type number for World of Warcraft: Forever.
+          forever=$(jq -r '[.[] | select(.gameVersionTypeID == 88568) | .name] | join(", ")' "$RUNNER_TEMP/versions.json")
+          [[ -n "$forever" ]] || fail "CurseForge lists no Forever game version."
+          echo "Forever versions on CurseForge: $forever"
+
+      - name: Check that the tag matches the version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          version=$(sed -n 's/^## Version:[[:space:]]*//p' Handyman.toc | tr -d '\r')
+          [[ "$GITHUB_REF_NAME" =~ ^"$version"(-(alpha|beta))?$ ]] || {
+            echo "::error::Tag $GITHUB_REF_NAME does not match version $version in Handyman.toc."; exit 1; }
+
+      - name: Package and upload
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: BigWigsMods/packager@01e8631a69c69d7654c788d152630d5fed9e3812 # v2.7.0
+        with:
+          args: -p ${{ env.CF_PROJECT_ID }} -n {package-name}-{project-version}:{project-version}
+          pandoc: "false"
+        env:
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
