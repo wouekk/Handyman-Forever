@@ -16,7 +16,7 @@ permissions:
 
 env:
   # Shown on the CurseForge project page under "About Project".
-  CF_PROJECT_ID: ""
+  CF_PROJECT_ID: "1903970"
 
 jobs:
   curseforge:
