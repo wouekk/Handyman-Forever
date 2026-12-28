@@ -52,6 +52,15 @@ local GOODS = set("rod rods dust shard shards bag bags supplies stuff leveling l
 local LESSON = set("trainer trainers quest quests book books manual manuals")
 local LEVEL = set("leveling levelling lvling level lvl skilling my")
 local WHO = set("someone anyone somebody anybody rogue mage guy person player crafter up available looking lf paying pay tipping")
+-- "wtb water 55", "need 3 stacks of food pls": said this short, it is a mage's. What stands between
+-- the asking word and the food, and what comes right after it. Anything else ("WTB Elemental Water",
+-- "WTB food for pet", "need water boss") is not for a mage.
+local MEAL = set("water waters food")
+local ASKED = set("lf lfs wtb w2b need needs iso buying want wanted for")
+local BEFORE = set([[some any a an the more few lots lot of stack stacks x lvl level lv and or conjured conjure my our please pls plz
+    mage crystal drink drinks]])
+local AFTER = set([[pls plz please and or stack stacks x lvl level lv from mage mages in at to here asap now tip tips tipping pay paying
+    pst whisper w lf wtb need thanks thx ty will can anyone any someone]])
 local WISH = set("need needs want wants trying try have how going gotta got")
 local VERB = set("cook smelt summon transmute enchant")
 -- A seller who tells you what to answer: "Say WTB PORT and you're invited". After these
@@ -95,7 +104,7 @@ local function strip(text, mark)
         elseif kind ~= "spell" then
             -- "WTS [Plans: Lionheart Helm] blacksmithing" is goods too
             local first = mark and S.Flat(name):match("^ (%S+)")
-            name = first and PLANS[first] and "plans" or ""
+            name = first and PLANS[first] and "plans" or first == "conjured" and (S.Flat(name):find(" water ", 1, true) and "conjured water" or "conjured food") or ""
         end
         linkCode = linkCode or code
         return " " .. (mark and code and "hl" .. code .. " " or "") .. name .. " "
@@ -171,6 +180,22 @@ local function counts(words, i, code)
     return true
 end
 
+local function meal(words)
+    for i, w in ipairs(words) do
+        if MEAL[w] then
+            local nxt, after, j = words[i + 1], words[i + 2] or "", i - 1
+            local fits = not nxt or MEAL[nxt] or AFTER[nxt] or nxt:find("^%d+%a?$")
+                or nxt == "for" and (after == "me" or after == "us" or after == "my" and MEAL[words[i + 3] or ""] or money(words, i + 2))
+            while words[j] and (BEFORE[words[j]] or MEAL[words[j]] or words[j]:find("^%d+x?$")) do j = j - 1 end
+            local ask, before = words[j] or "", words[j - 1]
+            if ask == "for" and before ~= "looking" then ask = "" end
+            if ask == "need" and before == "you" then ask = "" end
+            if fits and ASKED[ask] then return true end
+        end
+    end
+    return false
+end
+
 -- Every word of the line that names a service: { { at, code } ... }
 local function hits(words, text, whisper)
     local out = {}
@@ -198,7 +223,7 @@ local function hits(words, text, whisper)
     if box and (words[box]:find("^box") and words[box - 1] ~= "locked" and rogue and open or not words[box]:find("^box") and (rogue or open)
         or words[box - 1] == "locked" and (rogue or open)) then
         out[1] = { at = box, code = "lo" }
-    elseif mage and eat then
+    elseif mage and eat or not whisper and meal(words) then
         out[1] = { at = eat, code = "fw" }
     end
     return out
