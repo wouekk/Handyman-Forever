@@ -1,5 +1,8 @@
 # Handyman changelog
 
+## 0.26.0 - 2026-12-28
+- The popup for a customer who wants food or water has the Invite button too, as for portals and summons.
+
 ## 0.25.1 - 2026-12-28
 - Short requests for food and water, such as "wtb water 55" or "need food pls", are now found in chat. So are requests that link a conjured item.
 

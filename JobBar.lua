@@ -189,8 +189,9 @@ E.On("HIDE", function(key)
 end)
 E.RegisterEvent("PLAYER_REGEN_ENABLED", nextUp)
 
--- Services that only work for somebody in my group: their popup has Invite too
-local GROUP = { po = true, tp = true, su = true }
+-- Services whose popup has Invite too: portals and summons only work for somebody in my
+-- group, and for food and water it is the quickest way to find each other
+local GROUP = { po = true, tp = true, su = true, fw = true }
 local function inviteLead(row)
     if row.unclear or not GROUP[row.code] or E.InGroupWith(row.key) then return nil end
     return { label = "Invite", glyph = "addplayer", click = function() J.InviteLead(row) end }
