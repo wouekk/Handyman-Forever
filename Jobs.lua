@@ -374,7 +374,7 @@ local function traded(t)
     local sum = earned()
     settle(work, hire, t)
     if job then
-        if job.traded then job.paidAt = time() end
+        if job.traded then job.paidAt = time() E.Fire("TRADED", job) end
     elseif work then
         sum.paid = sum.paid + work.paid - before
         if workNew and work.traded then E.Bar.Rate({ key = work.key, name = work.who }, "b") end
@@ -384,9 +384,16 @@ local function traded(t)
     if order then E.Fire("MARKET") end
 end
 
+-- Whose window it is. The game may know the name only a moment after it opens.
+local function partner(t)
+    local name = not t.key and E.UnitFullName("NPC") or nil
+    t.key = t.key or E.Key(name)
+    return name
+end
+
 E.RegisterEvent("TRADE_SHOW", function()
-    local name = E.UnitFullName("NPC")
-    trade = { key = E.Key(name), got = 0, gave = 0 }
+    trade = { got = 0, gave = 0 }
+    local name = partner(trade)
     if trade.key then
         -- the address the game itself gave me, where I have one
         local known = J.Find(trade.key) or E.Market.Order(trade.key) or E.Market.offers[trade.key]
@@ -396,6 +403,7 @@ end)
 for _, ev in ipairs({ "TRADE_MONEY_CHANGED", "PLAYER_TRADE_MONEY", "TRADE_ACCEPT_UPDATE" }) do
     E.RegisterEvent(ev, function()
         if not trade or trade.closed then return end       -- the game may empty the window before it says "Trade complete"
+        partner(trade)
         trade.got = E.Num(E.Call(GetTargetTradeMoney)) or trade.got
         trade.gave = E.Num(E.Call(GetPlayerTradeMoney)) or trade.gave
     end)
@@ -407,8 +415,13 @@ E.RegisterEvent("TRADE_CLOSED", function()
     t.closed = true
     E.After(2, function() if trade == t then trade = nil end end)
 end)
-E.RegisterEvent("UI_INFO_MESSAGE", function(_, msg)
-    if not trade or not ERR_TRADE_COMPLETE or E.Str(msg) ~= ERR_TRADE_COMPLETE then return end
+-- The message has a number and a text, and either one will do
+local function complete(id, msg)
+    id, msg = E.Num(id), E.Str(msg)
+    return id ~= nil and id == LE_GAME_ERR_TRADE_COMPLETE or msg ~= nil and msg == ERR_TRADE_COMPLETE
+end
+E.RegisterEvent("UI_INFO_MESSAGE", function(id, msg)
+    if not trade or not complete(id, msg) then return end
     local t = trade
     trade = nil
     if t.key then traded(t) end

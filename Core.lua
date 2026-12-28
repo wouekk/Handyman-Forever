@@ -394,6 +394,7 @@ local DEFAULTS = {
     market = false,           -- join the live market: everybody chooses that for themselves
     rated = true,             -- others may give me stars
     jobPopups = true,         -- pop up posted jobs I can do, and lower bids than mine
+    dock = true,              -- the job card sits in the whisper window while that is open
     talk = true,              -- the whisper window comes back when a customer writes
     zone = true,              -- show my zone on the market
     onMap = true,             -- others see my place on their map while I'm open

@@ -462,6 +462,7 @@ function R.Whispered(text, sender, guid)
         end
     end
     if code then add(text, sender, guid, code, true) return end
+    if E.Talk.Thanked(key) then return end          -- "you too": an answer to my thank you
     if listed then                                -- already on the list: they wrote, that is all there is to know
         if not listed.whisper then
             listed.whisper, listed.addr, listed.at = true, sender, time()

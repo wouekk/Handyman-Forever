@@ -1195,8 +1195,8 @@ local function paintWindow(w)
         w.shelled = pcall(T.skin.Shell, w.shell, { noTopBar = true, noBorder = true })
     end
     local theirs = custom and w.shelled or false
-    w.shell:SetShown(theirs)
-    w.metal:SetShown(not theirs)
+    w.shell:SetShown(theirs and not w.bare)
+    w.metal:SetShown(not theirs and not w.bare)
     gradient(w.back, "VERTICAL", T.C.top, E.P.windowAlpha, T.C.bottom, E.P.windowAlpha)
 end
 
@@ -1217,7 +1217,7 @@ function T.Window(opts)
     -- From the bottom up, each on a level of its own so nothing covers the words:
     -- the shadow; EllesmereUI's background (an empty frame, because its shell
     -- fades whatever sits on the frame it gets) or our own metal; the content.
-    T.Slice(w, "shadow", 26, 0.47, "BACKGROUND", -8, 18):SetColor({ 0, 0, 0 }, 0.7)
+    local shadow = T.Slice(w, "shadow", 26, 0.47, "BACKGROUND", -8, 18):SetColor({ 0, 0, 0 }, 0.7)
     local function layer(above)
         local f = CreateFrame("Frame", nil, w)
         f:SetAllPoints()
@@ -1259,6 +1259,15 @@ function T.Window(opts)
         T.Color(t, "corner", 0.8)
     end
 
+    -- Without its own ground and edge, for a window that sits in another one (w.host):
+    -- dragging it then moves that one
+    function w.SetBare(on)
+        w.bare = on or nil
+        shadow:SetShown(not on)
+        top:SetShown(not on)
+        paintWindow(w)
+    end
+
     w:SetMovable(true)
     function w.Drop()
         if not w.moving then return end
@@ -1271,10 +1280,11 @@ function T.Window(opts)
         handle:RegisterForDrag("LeftButton")
         wire(handle, "OnDragStart", function()
             if unlockMode() or (opts.secure and InCombatLockdown()) then return end
-            w.moving = true
-            w:StartMoving()
+            local m = w.host or w
+            m.moving = true
+            m:StartMoving()
         end)
-        wire(handle, "OnDragStop", w.Drop)
+        wire(handle, "OnDragStop", function() (w.host or w).Drop() end)
     end
     w.Drag(w)
     T.ApplyPosition(w, opts.store, opts.defPoint, opts.defX, opts.defY)
@@ -1373,7 +1383,7 @@ local function rescale()
     for _, w in ipairs(shells) do
         local from, point, rel, relPoint, x, y = w:GetScale(), w:GetPoint(1)
         w:SetScale(to)
-        if point then w:SetPoint(point, rel, relPoint, x * from / to, y * from / to) end
+        if point and not w.host then w:SetPoint(point, rel, relPoint, x * from / to, y * from / to) end
     end
 end
 function T.Rescale() E.RunOutOfCombat(rescale) end

@@ -1,5 +1,21 @@
 # Handyman changelog
 
+## 0.23.0 - 2026-12-28
+Serve a customer from the whisper window.
+
+- While the whisper window is open, it has the job of the customer in that tab: price, Invite, Cast with the portal menu, Trade, Done and Drop. The separate job card comes back when you close the window.
+- A finished trade shows there too, and Done turns gold.
+- When a customer has no open job left, a button takes you to the next one.
+- In combat the game doesn't let addons move cast buttons, so the job leaves the window and comes back after the fight. Whispers go on.
+- Settings has a switch for it: Job in the whisper window.
+
+## 0.22.0 - 2026-12-28
+- A Thank you button in the whisper window, and on the popup after a trade. One click whispers your customer: "Thank you for using my services, good luck, have fun!"
+
+## 0.21.1 - 2026-12-28
+- When a trade with a customer goes through, a popup says so at once, with what they paid. Click Done to put the job in History, or Not yet to keep it.
+- Closing the job bar no longer hides your next customers too. Before, it stayed away until you reloaded.
+
 ## 0.21.0 - 2026-12-28
 - Every offer you post starts with the tag [Handyman]. Players who have Handyman see the tag in gold in Trade and Services, for your offers and everybody else's. The game doesn't let anyone send colours, so other players see it in the normal chat colour.
 

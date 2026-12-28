@@ -42,6 +42,15 @@ local function buildPopup()
     popup.yes:SetPoint("BOTTOMLEFT", 68, 14)
     popup.no = T.Button(popup.body, "", nil, 30, function() if now and not early(popup) then B.Close(now.onNo) end end, "quiet")
     popup.no:SetPoint("LEFT", popup.yes, "RIGHT", 6, 0)
+    -- a third one, for a click that leaves the popup open. o.extra: { label, after, click() }
+    popup.more = T.Button(popup.body, "", nil, 30, function(self)
+        local x = now and now.extra
+        if not x or early(popup) or not x.click() then return end
+        x.used = true
+        self:SetLabel(x.after)
+        self:SetEnabled(false)
+    end, "plain", "whisper")
+    popup.more:SetPoint("LEFT", popup.no, "RIGHT", 6, 0)
     -- the time left
     popup.time = T.Fill(popup.body, "ARTWORK", "accent", 1)
     popup.time:SetHeight(2)
@@ -65,8 +74,14 @@ local function show(o, update)
     popup.line:SetText(o.line or "")
     popup.icon:SetTexture(o.icon)
     popup.yes:SetLabel(o.yes)
+    popup.yes.glyph:SetGlyph(o.glyph or "whisper")
     popup.no:SetLabel(o.no or "")
     popup.no:SetShown(o.no ~= nil)
+    popup.more:SetShown(o.extra ~= nil)
+    if o.extra then
+        popup.more:SetLabel(o.extra.used and o.extra.after or o.extra.label)
+        popup.more:SetEnabled(not o.extra.used)
+    end
     if not same then popup.born = GetTime() end
     hideAt = GetTime() + STAY
     if update then return end
@@ -100,7 +115,7 @@ local function nextUp()
         local o = queue[i]
         if not valid(o) then table.remove(queue, i)
         else
-            local p = (o.must and 2 or 0) + (o.row and 1 or 0)
+            local p = (o.first and 4 or 0) + (o.must and 2 or 0) + (o.row and 1 or 0)
             if not best or p >= score then best, score = o, p end
         end
     end
@@ -120,7 +135,7 @@ end
 -- Popups sit above every other window. In combat they wait for the end of the fight.
 -- o: head, line, icon, yes, onYes, no, onNo, row (a waiting customer), key (the player),
 -- id (a newer one with the same id takes its place), valid() (does it still stand?),
--- must (never dropped, and not counted for the once a minute)
+-- must (never dropped, and not counted for the once a minute), first (goes before a customer)
 function B.Popup(o)
     local t = GetTime()
     o.at, o.id = t, o.id or o.head
@@ -138,9 +153,11 @@ function B.Popup(o)
     if o.key and not o.must then last[o.key] = t end
     if InCombatLockdown() then wait(o) return end
     if showing() then
-        -- a waiting customer is never covered by anything but the next customer
-        if now.row and (not o.row or now.must) or now.must and not o.row then wait(o) return end
-        if not (now.row and o.row) then wait(now) end          -- news comes back later, a customer is on the list
+        -- a waiting customer is never covered by anything but the next customer, or a trade
+        -- that just went through: that one is quick, and then the customer comes back
+        if now.first then wait(o) return end
+        if not o.first and (now.row and (not o.row or now.must) or now.must and not o.row) then wait(o) return end
+        if o.first or not (now.row and o.row) then wait(now) end          -- news comes back later, a customer is on the list
     end
     show(o)
 end
@@ -238,6 +255,23 @@ E.On("BID_OVER", function(job, bid)
     B.Popup({
         head = "A request is over", line = job.name .. " closed it, or somebody else got it. Your bid of " .. E.Money(bid.price) .. " is off.",
         icon = S.byCode[job.code].icon, key = job.key, id = "over " .. job.key, yes = "OK", must = true,
+    })
+end)
+
+-- A trade with a customer went through. The job may need more than the trade (gold first,
+-- then the portal), so it ends with a click and not by itself.
+E.On("TRADED", function(job)
+    if job.demo then return end
+    if B.Docked() and B.Job() == job and not InCombatLockdown() then E.Sound() return end        -- the whisper window says it
+    if not E.P.popups then B.ShowAgain(job) return end
+    B.Popup({
+        head = "Trade done with " .. job.name,
+        line = J.What(job) .. ", " .. ((job.paid or 0) > 0 and "paid " .. E.Money(job.paid) or "no gold") .. ". Is the job finished?",
+        icon = J.Icon(job), key = job.key, id = "traded " .. job.key .. "/" .. job.code, must = true, first = true,
+        valid = function() return J.Has(job) and not (B.Docked() and B.Job() == job) end,
+        yes = "Done", glyph = "check", onYes = function() if J.Has(job) then J.Done(job) end end,
+        extra = { label = "Thank you", after = "Sent", used = E.Talk.Thanked(job.key, 10), click = function() return E.Talk.Thank(job) end },
+        no = "Not yet", onNo = function() if J.Has(job) then B.ShowAgain(job) end end,
     })
 end)
 
@@ -484,7 +518,8 @@ local function build()
     end
     bar.close = T.IconButton(bar.body, "close", 24, function()
         if InCombatLockdown() then return end
-        B.closed = bar.job
+        B.closed = {}
+        for _, j in ipairs(J.List()) do B.closed[j] = true end
         bar:Hide()
     end, tip("Hide this. The job stays in your list."))
     bar.close:SetPoint("TOPRIGHT", -10, -10)
@@ -497,11 +532,17 @@ local function build()
     bar.guide = T.IconButton(bar.body, "pin", 24, act(function(j) if j.come then E.Places.Guide(j.come) end end), "Mark on your map where they wait.")
     bar.invite = T.IconButton(bar.body, "addplayer", 24, act(J.Invite), "Invite them to your group.")
     bar.invite:SetPoint("RIGHT", bar.swap, "LEFT", -2, 0)
+    -- in the whisper window: with a word on it, in place of the small one
+    bar.ask = T.Button(bar.body, "Invite", 104, 26, function() if not early(bar) then E.Talk.Invite() end end, "plain", "addplayer")
+    bar.ask:SetPoint("TOPRIGHT", -14, -10)
+    T.Tip(bar.ask, function(_, t) T.TipLine(t, "Invite them to your group.", "text", true) end)
+    bar.rule = T.Line(bar.body, 0.34)
+    bar.rule:SetPoint("BOTTOMLEFT", 0, 0); bar.rule:SetPoint("BOTTOMRIGHT", 0, 0)
     -- which customer comes first is my choice
     bar.turn = T.IconButton(bar.body, "choose", 24, function()
         if InCombatLockdown() then return end
         local j = J.Next()
-        if j then J.Choose(j) end
+        if j then B.ShowAgain(j) end
     end, tip(function()
         local j, at = J.Next()
         return j and ("Customer %d of %d. Click for %s."):format(at, #J.List(), j.name) or ""
@@ -562,15 +603,71 @@ local function dim(on)
     bar:SetScript("OnUpdate", on and function(self) self:SetAlpha(self:IsMouseOver() and 1 or FAINT) end or nil)
 end
 
-local function refresh()
-    if InCombatLockdown() then return end       -- run again after the fight
+-------------------------------------------------------------------------------
+--  In the whisper window. While that is open, the bar sits in it as the job of the
+--  customer whose tab is on top. It hangs on the window only out of combat: a window
+--  that a secure button hangs on can't be shown, hidden or moved in a fight, and a
+--  whisper must always be able to open it. So a fight takes the bar out and hides it.
+-------------------------------------------------------------------------------
+function B.Docked() return bar ~= nil and bar.host ~= nil and bar:IsShown() end
+
+local function place(host, y)
+    if bar.host == host then return end
+    (bar.host or bar).Drop()          -- in the middle of a drag: that ends here
+    bar.host = host
+    local x = host and 18 or 16
+    bar.SetBare(host ~= nil)
+    bar:SetClampedToScreen(host == nil)
+    bar:SetFrameStrata(host and "DIALOG" or "HIGH")          -- a click raises the window, never above its own buttons
+    bar:SetSize(host and host:GetWidth() or BAR, host and E.Talk.JOB or 152)
+    if host then
+        bar:ClearAllPoints()
+        bar:SetPoint("TOPLEFT", host, "TOPLEFT", 0, y)
+    else T.ApplyPosition(bar, E.P.bar, "CENTER", 0, -210) end
+    bar.icon:SetPoint("TOPLEFT", x, host and -11 or -16)
+    bar.head:SetPoint("TOPLEFT", x + 52, host and -11 or -15)
+    bar.line:SetPoint("TOPLEFT", x + 52, host and -33 or -37)
+    bar.tip:SetPoint("TOPLEFT", x, host and -60 or -64)
+    bar.cast:SetPoint("BOTTOMLEFT", x, host and 11 or 14)
+    bar.line:SetWidth(host and 220 or BAR - 68 - 16)
+    bar.close:SetShown(host == nil)
+    bar.ask:SetShown(host ~= nil)
+    bar.rule:SetShown(host ~= nil)
+end
+
+-- The job for the tab on top. Two for one player: the one I chose.
+local function jobOf(key)
+    local now = J.Current()
+    local job = now and now.key == key and now or J.Find(key)
+    if job and job ~= now then for _, j in ipairs(J.List()) do j.front = j == job or nil end end
+    return job
+end
+
+-- Paid, and nothing of mine left to cast: Done is the button to press
+local function wrapUp(job)
+    local after = job.code == "po" or job.code == "tp" or job.code == "su"
+    return job.traded and not job.unclear and (not after or job.opened ~= nil)
+end
+
+local function draw()
     local job = E.char and J.Current()
-    if not job or B.closed == job then
+    local host, key, y
+    if job and not job.demo then host, key, y = E.Talk.Host() end
+    if host then
+        job = jobOf(key)
+    elseif job and B.closed and B.closed[job] then
+        -- closed with the jobs of that time: one that came later is shown all the same
+        job = nil
+        for _, j in ipairs(J.List()) do if not B.closed[j] then job = j break end end
+        for _, j in ipairs(job and J.List() or {}) do j.front = j == job or nil end
+    end
+    if not job then
         if bar then bar:Hide(); bar.job = nil end
         return
     end
-    B.closed = nil
+    if not host then B.closed = nil end
     if not bar then build() end
+    place(host, y)
     if bar.job ~= job then bar.job, bar.born = job, GetTime(); fold() end
     inFight(false)
     bar.icon:SetTexture(J.Icon(job))
@@ -578,12 +675,20 @@ local function refresh()
     bar.line:SetText(who(job))
     bar.tip:SetText(job.unclear and "Ask what they need, then pick the service with the arrows above." or TIPS[job.code] or "Craft it with their materials, then trade it over.")
     local spell, label = B.CastFor(job)
-    bar.invite:SetShown(not job.demo and not E.InGroupWith(job.key))
+    bar.invite:SetShown(not host and not job.demo and not E.InGroupWith(job.key))
+    if host then
+        local text, on = E.Talk.InviteState(job.key)
+        bar.ask:SetLabel(text)
+        bar.ask:SetEnabled(on)
+    end
+    if job.traded and not job.unclear then
+        bar.tip:SetText(((job.paid or 0) > 0 and "Trade done, paid " .. E.Money(job.paid) or "Trade done, no gold") .. ". Click Done when the job is finished.")
+    end
     bar.guide:SetShown(job.come ~= nil and job.come.x ~= nil)
     if job.come and not job.unclear then bar.tip:SetText(J.Where(job) .. " They wait there in an inn or city.") end
     bar.swap:SetShown(job.unclear or #S.Offered() > 1 or job.code == "tp")
     -- the row of small buttons closes up, and the title takes the room that is left
-    local left, room = bar.close, BAR - 68 - 40
+    local left, room = host and bar.ask or bar.close, host and host:GetWidth() - 70 - 122 or BAR - 68 - 40
     for _, b in ipairs({ bar.swap, bar.invite, bar.guide, bar.turn }) do
         if b == bar.turn then b:SetShown(#J.List() > 1) end
         if b:IsShown() then
@@ -618,13 +723,29 @@ local function refresh()
     bar.cast:SetAttribute("spell", spell)
     bar.cast.text:SetText(label)
     bar.cast:SetDead(not ready)
+    local wrap = wrapUp(job)          -- one gold button: the one to press next
+    bar.cast:SetKind(wrap and "plain" or "gold")
+    bar.done:SetKind(wrap and "gold" or "plain")
+    T.Color(bar.cast.fold, wrap and "text" or "ink")
     bar:Show()
+end
+local function refresh()
+    if InCombatLockdown() then return end       -- run again after the fight
+    draw()
+    E.Talk.Layout()
+    check()          -- a popup about what the window says now is not needed any more
 end
 B.Refresh = function()
     if InCombatLockdown() then inFight(true) end
     E.RunOutOfCombat(refresh)
 end
-E.RegisterEvent("PLAYER_REGEN_DISABLED", function() fold(); inFight(true); dim(true) end)
+E.RegisterEvent("PLAYER_REGEN_DISABLED", function()
+    fold()
+    if bar and bar.host then bar:Hide(); place(nil) end          -- still allowed in this event, not after it
+    inFight(true)
+    dim(true)
+    E.After(0, E.Talk.Layout)
+end)
 E.RegisterEvent("PLAYER_REGEN_ENABLED", function() dim(false); refresh() end)
 
 -- "Portal with pickup" moves on by itself: party, rest and scrolls change what the
@@ -665,5 +786,7 @@ E.On("LOGIN", function() E.After(3, B.Refresh) end)
 -- job: the one to show from now on
 function B.ShowAgain(job)
     B.closed = nil
-    if job and J.Has(job) then J.Choose(job) else B.Refresh() end
+    if not (job and J.Has(job)) then B.Refresh() return end
+    J.Choose(job)
+    if E.Talk.Host() and not job.demo then E.Talk.Open(job, not job.unclear and J.What(job) or nil) end          -- their tab
 end

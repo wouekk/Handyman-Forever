@@ -2,7 +2,8 @@
 --  Handyman / Talk.lua
 --  Whispers with customers and providers in a window of their own, one tab for
 --  each player. The game's own chat still shows them too. Handyman never
---  writes a whisper: the box opens empty, and only Enter in it sends.
+--  writes a whisper: the box opens empty, and only Enter in it sends. The one
+--  exception is the Thank you button: its click sends K.THANKS.
 --  The game's whisper tabs are not opened from here: when an addon does that,
 --  the chat window breaks as soon as it meets a protected message.
 -------------------------------------------------------------------------------
@@ -14,6 +15,10 @@ local K = {}
 E.Talk = K
 
 local LINES, PEOPLE, TABS = 60, 30, 3
+K.THANKS = "Thank you for using my services, good luck, have fun!"
+local THANKED = 600       -- seconds their answer to a thank you is no new customer
+local TOP, JOB, TALL, SHORT = 41, 134, 420, 300          -- where the job sits, how high it is, and the window with and without it
+K.JOB = JOB
 local INVITED = 10        -- seconds the button says so after a click
 -- [key] = { key, addr, name, class, about, lines = { { mine, text, at } }, at, new, open (has a tab or waits
 -- for one), draft, onSent, trying = { text, at }: sent, and the game hasn't said yet that it arrived }
@@ -52,6 +57,7 @@ local function sent(p)
     if not p.open and not (p.trying and GetTime() - p.trying.at < 10) then fn = nil end
     p.onSent, p.trying = nil, nil
     if fn then fn() end
+    refresh()
 end
 
 -- note: words of Handyman's own, only in this window
@@ -102,6 +108,7 @@ E.RegisterEvent("CHAT_MSG_SYSTEM", function(text)
     p.trying, try.lost = nil, true                      -- p.onSent waits for the next try
     if not p.open then p.onSent = nil end
     add(p, false, "Not delivered: " .. p.name .. " is not online.", true)
+    if try.thanks then p.thanked = nil refresh() return end          -- those were no words of mine to bring back
     if current == key then
         if win.box:GetText() == "" then win.box:SetText(try.text) end
     elseif p.open and (p.draft or "") == "" then p.draft = try.text end
@@ -190,8 +197,86 @@ local WHY = {
     long = "Too long for one whisper. Shorten it a little.",
 }
 
+-- Sends a whisper to them. true, or false: then their tab says why.
+local function send(p, text, thanks)
+    E.Net.Manual(p.key)
+    p.trying = { text = text, at = GetTime(), thanks = thanks }          -- first: the answer can come at once
+    local try, ok, why = p.trying, E.Whisper(p.addr, text)
+    if ok then return true, try end
+    p.trying = nil
+    why = thanks and why == "locked" and "The game allows no whispers right now. Try again later." or WHY[why] or "The game did not take it. Try again."
+    local was = p.lines[#p.lines]
+    if not (was and was.note and was.text == why) then add(p, false, why, true) end
+    return false, why
+end
+
+-- The Thank you buttons, here and on the popup after a trade: one click, one whisper
+function K.Thank(d)
+    if d.demo then return false end
+    local p = person(d.key, d.addr, d.name)
+    if K.Thanked(p.key, INVITED) then return true end          -- a second click
+    p.class = d.class or p.class
+    p.thanked = GetTime()
+    local ok, why = send(p, K.THANKS, true)
+    if not ok then
+        p.thanked = nil
+        if not (win and win:IsShown() and current == p.key) then E.Print("%s", why) end
+    end
+    refresh()
+    E.After(INVITED + 0.1, refresh)
+    return ok
+end
+
+-- The Invite buttons, here and with the job: what it says, and can it be clicked?
+function K.InviteState(key)
+    local p = people[key]
+    local grouped = E.InGroupWith(key)
+    local waits = p and p.invited and GetTime() - p.invited < INVITED
+    return grouped and "In group" or waits and "Invited" or "Invite", not grouped and not waits
+end
+function K.Invite()
+    local p = people[current or ""]
+    if not p then return end
+    p.invited = GetTime()
+    E.Jobs.Invite(p)
+    refresh()
+    E.After(INVITED + 0.1, refresh)
+end
+
+-- Where the job card can sit: this window while it is open, and whose tab is on top
+function K.Host()
+    if win and win:IsShown() and current and E.P.dock then return win, current, -TOP end
+end
+
+-- The job card came or went. Without it: their name, and the way to the next customer.
+local function layout()
+    local docked = E.Bar.Docked()
+    win.about:SetShown(not docked)
+    win.invite:SetShown(not docked)
+    local job = K.Host() and not docked and E.Jobs.Find(current)
+    local nextUp = K.Host() and not docked and not job and E.Jobs.Current()
+    if nextUp and nextUp.demo then nextUp = nil end
+    win.wait:SetShown(job and InCombatLockdown() or false)
+    win.next:SetShown(nextUp and true or false)
+    if nextUp then win.next:SetLabel("Next customer: " .. nextUp.name) end
+    win.log:SetPoint("TOPLEFT", 18, docked and -(TOP + JOB + 8) or (win.wait:IsShown() or nextUp) and -114 or -80)
+end
+function K.Layout() if win then layout() end end
+
+-- The switch in Settings
+function K.Refit()
+    if win then win:SetHeight(E.P.dock and TALL or SHORT) end
+    E.Bar.Refresh()
+end
+
+-- Did I thank them just now?
+function K.Thanked(key, sec)
+    local p = people[key]
+    return p ~= nil and p.thanked ~= nil and GetTime() - p.thanked < (sec or THANKED)
+end
+
 local function build()
-    win = T.Window({ name = "Handyman_Talk", width = 420, height = 300, store = E.P.talkWindow, defPoint = "CENTER", defX = 330, defY = -120,
+    win = T.Window({ name = "Handyman_Talk", width = 420, height = E.P.dock and TALL or SHORT, store = E.P.talkWindow, defPoint = "CENTER", defX = 330, defY = -120,
         strata = "HIGH", corner = 22, escape = true })
     win.tabs = {}
     for i = 1, TABS do
@@ -223,16 +308,20 @@ local function build()
     win.about = T.Text(win.body, "sub", "faint")
     win.about:SetPoint("TOPLEFT", 18, -52)
     win.about:SetWidth(262)
-    win.invite = T.Button(win.body, "Invite", 104, 26, function()
-        local p = people[current or ""]
-        if not p then return end
-        p.invited = GetTime()
-        E.Jobs.Invite(p)
-        refresh()
-        E.After(INVITED + 0.1, refresh)
-    end, "plain", "addplayer")
+    win.invite = T.Button(win.body, "Invite", 104, 26, K.Invite, "plain", "addplayer")
     win.invite:SetPoint("TOPRIGHT", -14, -46)
     T.Tip(win.invite, function(_, t) T.TipLine(t, "Invite them to your group.", "text", true) end)
+    win.wait = T.Text(win.body, "cap", "faint")
+    win.wait:SetPoint("TOPLEFT", 18, -86)
+    win.wait:SetWidth(384)
+    win.wait:SetText("The job and its buttons come back after the fight.")
+    win.next = T.Button(win.body, "", nil, 26, function()
+        local j = E.Jobs.Current()
+        if j then E.Bar.ShowAgain(j) end
+    end, "plain")
+    win.next:SetPoint("TOPLEFT", 18, -80)
+    win:HookScript("OnShow", function() E.Bar.Refresh() end)
+    win:HookScript("OnHide", function() E.Bar.Refresh() end)
     win.log = CreateFrame("ScrollingMessageFrame", nil, win.body)
     win.log:SetPoint("TOPLEFT", 18, -80)
     win.log:SetPoint("BOTTOMRIGHT", -18, 56)
@@ -245,24 +334,24 @@ local function build()
     win.log:SetScript("OnHyperlinkClick", function(_, link, text, button) E.Call(SetItemRef, link, text, button) end)
     win.log:EnableMouseWheel(true)
     win.log:SetScript("OnMouseWheel", function(self, d) if d > 0 then self:ScrollUp() else self:ScrollDown() end end)
-    win.box = T.Field(win.body, 384, 32, "Write a whisper, Enter sends it")
+    win.thanks = T.Button(win.body, "Thank you", 92, 32, function()
+        local p = people[current or ""]
+        if p then K.Thank(p) end
+    end, "plain")
+    win.thanks:SetPoint("BOTTOMRIGHT", -18, 14)
+    T.Tip(win.thanks, function(_, t)
+        t:AddLine("Sends them:")
+        T.TipLine(t, K.THANKS, "text", true)
+    end)
+    win.box = T.Field(win.body, 284, 32, "Write a whisper, Enter sends it")
     win.box:SetPoint("BOTTOMLEFT", 18, 14)
     win.box:SetMaxBytes(256)          -- the game counts bytes, and one more than fits: a whisper takes 255
-    -- the only place a whisper leaves from
+    -- a whisper leaves from here, and from the Thank you buttons
     win.box:SetScript("OnEnterPressed", function(self)
         local text, p = self:GetText(), people[current or ""]
         if not p or not text:find("%S") then self:ClearFocus() return end
-        E.Net.Manual(p.key)
-        p.trying = { text = text, at = GetTime() }           -- first: the answer can come at once
-        local try, ok, why = p.trying, E.Whisper(p.addr, text)
-        if ok then
-            if not try.lost then self:SetText("") end        -- else they are not online, and the words stay
-            return
-        end
-        p.trying = nil
-        why = WHY[why] or "The game did not take it. Try again."
-        local was = p.lines[#p.lines]
-        if not (was and was.note and was.text == why) then add(p, false, why, true) end
+        local ok, try = send(p, text)
+        if ok and not try.lost then self:SetText("") end        -- lost: they are not online, and the words stay
     end)
 end
 
@@ -281,14 +370,18 @@ function refresh()
     end
     local p = people[current or ""]
     if p then
-        local grouped = E.InGroupWith(p.key)
-        local waits = p.invited and GetTime() - p.invited < INVITED
-        win.invite:SetLabel(grouped and "In group" or waits and "Invited" or "Invite")
-        win.invite:SetEnabled(not grouped and not waits)
+        local label, on = K.InviteState(p.key)
+        win.invite:SetLabel(label)
+        win.invite:SetEnabled(on)
+        -- not while my first whisper to them is still to be written: that one starts the job
+        local thanked = K.Thanked(p.key, INVITED)
+        win.thanks:SetLabel(thanked and "Sent" or "Thank you")
+        win.thanks:SetEnabled(not thanked and not p.onSent)
         local job = E.Jobs.Find(p.key)
         if job and not job.unclear then p.about = E.Jobs.What(job) end
     end
     win.about:SetText(p and ("|cff%s%s|r%s"):format(E.ClassHex(p.class), p.name, p.about and ", " .. p.about or "") or "")
+    E.Bar.Refresh()
 end
 
 E.On("JOBS", function() refresh() end)

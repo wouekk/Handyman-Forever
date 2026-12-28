@@ -497,6 +497,7 @@ local function buildSettings(page)
     switch("Show others on the minimap", nil, "miniPins", function() E.Fire("OPTIONS_CHANGED") end)
     switch("Let others rate me", "When off, other Handyman users drop your stars and can't give new ones.", "rated", function() E.Fire("SWITCH_RATED") end)
     switch("Whisper window", "Comes back by itself when a customer writes to you again.", "talk")
+    switch("Job in the whisper window", "While that window is open, it has the customer's job and its buttons.", "dock", E.Talk.Refit)
 
     group("Finding customers")
     switch("Read public chat", "Lists players who ask for something you offer.", "readChat")
