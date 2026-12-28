@@ -15,12 +15,18 @@ Works with every player on your realm through normal chat and whispers — no on
 * **Offer by the recipe.** Every enchant, craft, and portal has its own switch and its own price. No price means you let your customer decide the tip.
 * **Advertise with one click.** Handyman writes the line from what you switched on and posts it in Trade, or in the services channel where there is one.
 * **Spot customers.** Players who whisper you, or ask in public chat for something you offer, show up in a list and a small popup.
+* **Sell food and water by the stack.** Say how many stacks, and what they cost together.
 * **Choose where you meet.** Pick a meeting point, or offer to come to the customer for a price.
 * **Finish the job in a few clicks.** A small bar holds the buttons for each customer: open the profession or cast the spell, trade, done.
 * **Keep whispers in order.** Each customer gets a tab in a separate whisper window.
 * **See what you earned.** History keeps your finished jobs, today's gold, and the last seven days.
 
 <img src="art/page/feature-services.jpg" width="100%" alt="Sell by the recipe: the My services page">
+
+<p align="center">
+  <img src="art/page/feature-meet.jpg" width="49%" alt="Choose where you meet: a meeting point and I come to you, on the Post offer page">
+  <img src="art/page/feature-stacks.jpg" width="49%" alt="Sell food and water by the stack: the mage section of My services">
+</p>
 
 <p align="center">
   <img src="art/page/feature-popups.jpg" width="49%" alt="From whisper to paid in a few clicks: the popups and the job bar">
@@ -34,6 +40,8 @@ Works with every player on your realm through normal chat and whispers — no on
 * **Request a service.** Say what you need and the most you'll pay. Players bid lower, and you pick one.
 * **Search a recipe** to find the players who can make it.
 * **Find them on the map.** Players on the live market show as pins on the world map and the minimap, with an icon for their service. OpenMap works too.
+
+<img src="art/page/feature-map.jpg" width="100%" alt="Find them on the map: players as pins on the world map and the minimap">
 
 <p align="center">
   <img src="art/page/feature-market.jpg" width="49%" alt="See who offers what, right now: the Market page">
@@ -92,6 +100,7 @@ Want to look around first? Type `/handy test` to add made-up players, and `/hand
 ## Good to know
 
 * Made for World of Warcraft: Forever only.
+* Four looks to pick from: brown, gray, black, and blue.
 * Works on its own. With EllesmereUI installed, it follows your accent color and can use its font.
 * The window is in English, and Handyman only understands requests in chat that are written in English.
 * Trial accounts can't use the live market, because the game doesn't let them send addon messages.
