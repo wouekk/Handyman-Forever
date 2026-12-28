@@ -52,6 +52,10 @@ local function buildPopup()
         self:SetEnabled(false)
     end, "plain", "whisper")
     popup.more:SetPoint("LEFT", popup.no, "RIGHT", 6, 0)
+    popup.ignore = T.Button(popup.body, "Ignore", nil, 30, function() if now and not early(popup) then B.Close(now.onIgnore) end end, "quiet")
+    T.Tip(popup.ignore, function(_, t)
+        T.TipLine(t, "Not a customer? This message, and ones much like it, won't show up again, whoever writes them. No player name is saved. Settings brings it back.", "text", true)
+    end)
     -- the time left
     popup.time = T.Fill(popup.body, "ARTWORK", "accent", 1)
     popup.time:SetHeight(2)
@@ -84,6 +88,14 @@ local function show(o, update)
         popup.more:SetLabel(o.extra.used and o.extra.after or o.extra.label)
         popup.more:SetEnabled(not o.extra.used)
     end
+    popup.ignore:SetShown(o.onIgnore ~= nil)
+    popup.ignore:SetPoint("LEFT", o.extra and popup.more or popup.no, "RIGHT", 6, 0)
+    -- four buttons in a wide font: the row starts further left, under the picture
+    local wide = -6
+    for _, b in ipairs({ popup.yes, popup.no, popup.more, popup.ignore }) do
+        if b:IsShown() then wide = wide + b:GetWidth() + 6 end
+    end
+    popup.yes:SetPoint("BOTTOMLEFT", max(14, math.min(68, WIDE - 7 - wide)), 14)
     if not same then popup.born = GetTime() end
     hideAt = GetTime() + STAY
     if update then return end
@@ -195,6 +207,7 @@ E.On("LEAD", function(row, new)
         valid = function() return E.Reader.wanted[row.id] ~= nil end,
         yes = "Reply", onYes = function() J.Reply(E.Reader.wanted[row.id] or row) end,
         extra = inviteLead(row),
+        onIgnore = E.Reader.CanIgnore(row) and function() E.Reader.Ignore(row) end or nil,
         no = "Skip", onNo = function() E.Reader.Drop(E.Reader.wanted[row.id] or row) end,
     })
 end)

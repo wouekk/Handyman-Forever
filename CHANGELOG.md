@@ -1,5 +1,11 @@
 # Handyman changelog
 
+## 0.25.0 - 2026-12-28
+- Sellers who write "Say WTB PORT and you're invited" are no longer taken for customers.
+- The popup for a new customer has an Ignore button for long messages. That message, and ones much like it, won't come up again, whoever posts them. In the customer list, Shift-click the x does the same.
+- Handyman saves the text of an ignored message without the name of the player who wrote it. Settings lists them under Ignored messages, and a click brings one back.
+- Short messages such as "WTB port" can't be ignored, so you don't miss real customers.
+
 ## 0.24.0 - 2026-12-28
 - The popup for a new customer who wants a portal or a summon has an Invite button. One click takes the job, opens their tab in the whisper window and invites them.
 

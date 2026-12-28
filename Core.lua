@@ -487,7 +487,12 @@ function E.InitDB()
     run("saved data", dated, HandymanDB)
     local db = merge(HandymanDB, {
         version = VERSION, profile = DEFAULTS, chars = {}, history = {}, hidden = {}, noStars = {}, users = {}, ratings = {}, seen = {},
+        ignored = {},         -- { { text, at } }: chat lines that are no customers, without who wrote them (ChatReader.lua)
     })
+    for i = #db.ignored, 1, -1 do
+        local e = db.ignored[i]
+        if type(e) ~= "table" or type(e.text) ~= "string" or type(e.at) ~= "number" then table.remove(db.ignored, i) end
+    end
     E.db, E.P = db, db.profile
     local key = E.MyKey() or "?"
     db.chars[key] = merge(db.chars[key] or {}, {

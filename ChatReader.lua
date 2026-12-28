@@ -54,6 +54,10 @@ local LEVEL = set("leveling levelling lvling level lvl skilling my")
 local WHO = set("someone anyone somebody anybody rogue mage guy person player crafter up available looking lf paying pay tipping")
 local WISH = set("need needs want wants trying try have how going gotta got")
 local VERB = set("cook smelt summon transmute enchant")
+-- A seller who tells you what to answer: "Say WTB PORT and you're invited". After these
+-- words, "wtb port" is a customer's line in a seller's mouth.
+local TELL, TOLD = set("say type write yell shout comment spam"), set("wtb w2b lf lfs need")
+local TELL_ME = set("whisper w msg send message")          -- "whisper me, need a port" is a customer: only with wtb
 local PORT_PLACE = set("menethil theramore ratchet bay booty")
 local STONE = set("ready the boss quest quests stone at available avail provided")
 local MONEY = set("g gold gs s silver")
@@ -209,10 +213,19 @@ local function sideOf(words, i)
     end
     if (w == "offer" or w == "offering") and money(words, i + 1) then return "buy" end      -- "will offer 10g to an enchanter"
     if w == "pay" and (nxt == "what" or nxt == "me") then return nil end
-    -- "Anyone need a port?" has one to sell
+    -- "Anyone need a port?" has one to sell, and so has "whisper me if you need a port"
     local prev = words[i - 1] or ""
+    if (prev == "you" or prev == "u" or prev == "ya") and (w == "need" or w == "want" or w == "wanted") then return "sell" end
     if (w == "need" or w == "needs" or w == "needing" or w == "want") and (prev == "anyone" or prev == "anybody" or prev == "someone") then return "sell" end
     return SELL[w] and "sell" or BUY[w] and "buy" or nil
+end
+
+-- Does word i tell others what to say? "say wtb", "type LF", "whisper me WTB". asked: this
+-- line asked for something before, so "whisper me" is for sellers
+local function tells(words, i, asked)
+    local w, nxt = words[i], words[i + 1] or ""
+    if nxt == "me" or nxt == "us" then nxt = words[i + 2] or "" end
+    return TELL[w] and TOLD[nxt] or TELL_ME[w] and not asked and (nxt == "wtb" or nxt == "w2b") or false
 end
 
 -------------------------------------------------------------------------------
@@ -224,9 +237,12 @@ function R.Classify(raw)
     local found = hits(words, text)
     if #found == 0 then return nil end
 
-    local sides, party = {}, false
+    local sides, party, told, asked = {}, false, false, false
     for i, w in ipairs(words) do
         sides[i] = sideOf(words, i)
+        if told and sides[i] == "buy" then sides[i] = "sell" end
+        told = told or tells(words, i, asked)
+        asked = asked or sides[i] == "buy"
         if GROUP[w] or w:find("^lf%d+m?$") then return nil end
         if w == "more" and (words[i - 1] or ""):find("^%d+$") and (sides[i - 2] == "buy") then return nil end       -- "need 2 more"
         party = party or PARTY[w]
@@ -289,6 +305,61 @@ local function prune(list)
     end
     if n > R.MAX then forget(oldKey) end
     for id, at in pairs(skipped) do if time() - at > R.SKIP then skipped[id] = nil end end
+end
+
+-------------------------------------------------------------------------------
+--  Messages I ignore: sellers' long lines that look like a customer's. Kept in
+--  E.db.ignored as { text, at }, never with who wrote them, and the writer's own
+--  name is taken out of the text. Sellers change a word now and then, so a line
+--  counts as the same when most of its words are. That needs a long line: short
+--  ones ("WTB port") are what customers write, and are never ignored.
+-------------------------------------------------------------------------------
+local LONG, SAME, MOST = 12, 0.75, 100      -- different words at least; the part that must be the same; lines kept
+local raw = setmetatable({}, { __mode = "k" })      -- [row] = the whole line. Not in the row, that one can be saved
+local wordsOf = setmetatable({}, { __mode = "k" })  -- [entry of E.db.ignored] = its words
+
+local function wordSet(text)
+    local out, n = {}, 0
+    for w in S.Flat(text):gmatch("%S+") do
+        if not out[w] then out[w] = true; n = n + 1 end
+    end
+    return out, n
+end
+
+-- The line without its writer's name
+local function nameless(text, sender)
+    local names, all = {}, ""
+    for w in S.Fold(E.FullName(sender)):gmatch("[%w\128-\255]+") do names[w] = true; all = all .. w end
+    names[all] = true
+    text = strip(text):gsub("[%w\128-\255]+", function(w) return names[S.Fold(w)] and "" or nil end)
+    return E.Clean(text, 255)
+end
+
+local function ignored(text, sender)
+    if #E.db.ignored == 0 then return nil end
+    local mine, n = wordSet(nameless(text, sender))
+    if n < LONG then return nil end
+    for _, e in ipairs(E.db.ignored) do
+        local w = wordsOf[e]
+        if not w then
+            w = {}
+            w.set, w.n = wordSet(e.text)
+            wordsOf[e] = w
+        end
+        local need, same = SAME * math.max(n, w.n), 0
+        if math.min(n, w.n) >= need then
+            for k in pairs(mine) do if w.set[k] then same = same + 1 end end
+            if same >= need then return e end
+        end
+    end
+end
+
+-- Only a line from public chat, and only a long one
+function R.CanIgnore(row)
+    local text = raw[row]
+    if not text or row.whisper or row.market or row.unclear then return false end
+    local _, n = wordSet(nameless(text, row.addr))
+    return n >= LONG
 end
 
 -- A portal wish goes to the mage who only offers the visit
@@ -393,6 +464,7 @@ local function add(text, sender, guid, code, whisper, unclear)
     if not row.market and not (whisper and not new and not guess and not row.unclear) then      -- "still there?" is no new wish
         row.text, row.guess, row.recipe, row.unclear = shown, guess, recipe, unclear
     end
+    raw[row] = not whisper and text or nil
     R.wanted[id] = row
     prune(R.wanted)
     E.Fire("LEAD", row, new)
@@ -413,7 +485,9 @@ function R.Heard(text, sender, guid)
     if not key then return end
     local side, code, craft = R.Classify(text)
     if side == "buy" then code = route(code) end
-    if side == "buy" and S.Offers(code) then add(text, sender, guid, code)
+    if side == "buy" and S.Offers(code) then
+        local e = ignored(text, sender)
+        if e then e.at = time() else add(text, sender, guid, code) end
     elseif side == "sell" and code then
         local plain = E.Clean((strip(text)), 120)
         E.Market.SeenSelling(key, sender, classOf(guid), code, craft and (plain .. " (" .. craft .. ")") or plain)
@@ -512,6 +586,28 @@ function R.Drop(row, taken)
     if not taken then
         skipped[row.id] = time()
         refuse(row)
+    end
+    E.Fire("LEAD")
+end
+
+-- The Ignore button: this line, and what is much like it, is no customer from now on
+function R.Ignore(row)
+    if not R.CanIgnore(row) then return end
+    local list = E.db.ignored
+    if not ignored(raw[row], row.addr) then
+        list[#list + 1] = { text = nameless(raw[row], row.addr), at = time() }
+        if #list > MOST then          -- the one not seen for the longest time goes
+            local old = 1
+            for i, e in ipairs(list) do if e.at < list[old].at then old = i end end
+            table.remove(list, old)
+        end
+    end
+    -- who else is on the list with it
+    for id, other in pairs(R.wanted) do
+        if other == row or R.CanIgnore(other) and ignored(raw[other], other.addr) then
+            other.gone = true
+            forget(id)
+        end
     end
     E.Fire("LEAD")
 end

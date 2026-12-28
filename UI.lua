@@ -60,7 +60,10 @@ local function customerRow(parent)
     r.sub = T.Text(r, "sub", "dim")
     r.sub:SetPoint("TOPLEFT", 60, -29)
     r.sub:SetWidth(WORDS)
-    r.no = T.IconButton(r, "close", 28, function() if r.f2 then r.f2() end end, nil, "red")
+    r.no = T.IconButton(r, "close", 28, function()
+        local lead = r.item.lead
+        if lead and IsShiftKeyDown() and R.CanIgnore(lead) then R.Ignore(lead) elseif r.f2 then r.f2() end
+    end, nil, "red")
     r.no:SetPoint("RIGHT", -10, 0)
     r.yes = T.Button(r, "", 72, 28, function() if r.f1 then r.f1() end end)
     r.yes:SetPoint("RIGHT", r.no, "LEFT", -4, 0)
@@ -76,7 +79,10 @@ local function customerRow(parent)
         if self.item.lead then R.Hide(self.item.lead) end
     end)
     T.Hover(r, r.no, r.yes, r.show, r.talk, r.invite)
-    T.Tip(r.no, function(_, t) T.TipLine(t, r.item.job and "Drop this job" or "Skip this player") end)
+    T.Tip(r.no, function(_, t)
+        T.TipLine(t, r.item.job and "Drop this job" or "Skip this player")
+        if r.item.lead and R.CanIgnore(r.item.lead) then T.TipLine(t, "Shift-click: ignore this message from now on.", "faint") end
+    end)
     T.Tip(r.yes, function(_, t)
         T.TipLine(t, r.item.job and "Finished: moves the job and its gold to History." or "Opens a whisper to them. You write it.", "text", true)
     end)
@@ -435,6 +441,33 @@ local function hiddenMenu()
     return out
 end
 
+-- The messages I ignore, the last seen first. A click lets one of them through again.
+local function ignoredMenu()
+    local list, out = {}, {}
+    for i, e in ipairs(E.db.ignored) do list[i] = e end
+    table.sort(list, function(a, b)
+        if a.at ~= b.at then return a.at > b.at end
+        return a.text < b.text
+    end)
+    for i = 1, math.min(MOST, #list) do
+        local e = list[i]
+        out[i] = { label = E.Clean(e.text, 34) .. (#e.text > 34 and "..." or ""), note = E.Ago(e.at), on = true,
+            tip = e.text .. "\n\nClick to stop ignoring this message.",
+            click = function()
+                if GetTime() - shownAt < 0.4 then return end
+                shownAt = GetTime()
+                for k, other in ipairs(E.db.ignored) do if other == e then table.remove(E.db.ignored, k) break end end
+                UI.Refresh()
+            end }
+    end
+    if #list > 1 then
+        out[#out + 1] = { label = "Stop ignoring all " .. #list, on = false, click = function() wipe(E.db.ignored); UI.Refresh() end }
+    elseif #list == 0 then
+        out[1] = { label = "Nothing is ignored", dead = true, on = false }
+    end
+    return out
+end
+
 local function buildSettings(page)
     local sf = T.Scroll(page)
     sf:SetPoint("TOPLEFT"); sf:SetPoint("BOTTOMRIGHT")
@@ -508,6 +541,10 @@ local function buildSettings(page)
     set.hidden = T.Drop(hidden, 28, hiddenMenu, true)
     set.hidden:SetPoint("RIGHT", -16, 0)
 
+    local quiet = row("Ignored messages", "Chat messages you ignored in a popup. Saved without the player's name.")
+    set.ignored = T.Drop(quiet, 28, ignoredMenu, true)
+    set.ignored:SetPoint("RIGHT", -16, 0)
+
     group("Your offer")
     switch("Link my recipes", "Players click it to see all you make. Open the profession once per login.", "link", O.Changed)
     switch("Small bar on screen", "Shows while you are open, with the Post offer button.", "offerBar", O.RefreshBar)
@@ -563,6 +600,9 @@ local function refreshSettings()
     local n = 0
     for _ in pairs(E.db.hidden) do n = n + 1 end
     set.hidden:SetLabel(n > 0 and n .. " hidden" or "None")
+    local m = #E.db.ignored
+    set.ignored:SetLabel(m > 0 and m .. " ignored" or "None")
+    set.ignored:SetEnabled(m > 0)
     set.back:SetOn(not T.IsCustom())
     set.hidden:SetEnabled(n > 0)
 end
