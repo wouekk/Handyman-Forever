@@ -191,6 +191,59 @@ function J.InviteLead(row)
     E.Talk.Invite()
 end
 
+-------------------------------------------------------------------------------
+--  Inviting by itself (Settings, off at first): the moment a customer is found
+-------------------------------------------------------------------------------
+J.AGAIN = 600          -- seconds before the same player can be invited by itself again
+local ANSWER = 60      -- how long an invite keeps a place in my group
+local invited = {}     -- [key] = when
+local calling
+
+-- Only alone or as the leader of a party with room: never into a raid, an instance or
+-- a fight, and never while I'm away from the keyboard
+local function canInvite()
+    if InCombatLockdown() or E.Plain(E.Call(UnitIsAFK, "player")) or E.Plain(E.Call(IsInInstance)) or E.Call(IsInRaid) then return false end
+    if E.Call(IsInGroup) and not E.Call(UnitIsGroupLeader, "player") then return false end
+    local taken, t = math.max(E.Num(E.Call(GetNumGroupMembers)) or 0, 1), GetTime()
+    for key, at in pairs(invited) do
+        if t - at >= J.AGAIN then invited[key] = nil
+        elseif t - at < ANSWER and not E.InGroupWith(key) then taken = taken + 1 end
+    end
+    return taken < 5
+end
+
+-- Once per request, however often they repeat it. An unclear one is no request yet.
+function J.AutoInvite(row)
+    if not E.P.autoInvite or row.demo or row.unclear or row.invited or not (E.char.open or row.market) then return end
+    if E.InGroupWith(row.key) or not canInvite() or invited[row.key] then return end
+    row.invited, invited[row.key], calling = true, GetTime(), row
+    if not E.Invite(row.addr) then row.invited, invited[row.key] = nil, nil end
+    calling = nil
+end
+
+-- Should the game ever refuse addons this call, it says so here: then the switch goes off
+local function refused(addon, what)
+    if addon ~= E.ADDON or not (calling or (E.Str(what) or ""):find("Invite")) or not E.P.autoInvite then return end
+    if calling then calling.invited, invited[calling.key] = nil, nil end
+    E.P.autoInvite = false
+    E.Print("The game doesn't let addons invite without a click, so that switch is off again. The Invite buttons are still there.")
+    E.Fire("OPTIONS_CHANGED")
+    E.UI.Refresh()
+end
+E.RegisterEvent("ADDON_ACTION_FORBIDDEN", refused)
+E.RegisterEvent("ADDON_ACTION_BLOCKED", refused)
+
+-- They came: now they are my customer, so that what they pay counts. On the market my
+-- yes also settles the price, so that stays a click.
+E.RegisterEvent("GROUP_ROSTER_UPDATE", function()
+    if not E.char then return end
+    local came = {}
+    for _, row in pairs(E.Reader.wanted) do
+        if row.invited and not row.market and E.InGroupWith(row.key) then came[#came + 1] = row end
+    end
+    for _, row in ipairs(came) do J.Take(row) end
+end)
+
 -- I opened a portal for them. The job takes the city's name where they had named none.
 function J.Opened(job, id)
     job.opened = job.opened or {}

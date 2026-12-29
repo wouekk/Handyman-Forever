@@ -1,5 +1,10 @@
 # Handyman changelog
 
+## 0.27.0 - 2026-12-30
+- New switch in Settings, under Finding customers: Invite new customers by itself. When Handyman finds a customer in chat or by whisper while you are open, it invites them to your group at once. It starts off.
+- Each request gets one invite, and the same player at most one in ten minutes. Nobody is invited while you are in combat, in an instance, in a raid or away, when your party is full, or when somebody else leads it.
+- A customer who accepts becomes your job by itself, so their payment is counted. Customers from the live market still wait for your Reply, because that settles the price.
+
 ## 0.26.0 - 2026-12-28
 - The popup for a customer who wants food or water has the Invite button too, as for portals and summons.
 

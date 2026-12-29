@@ -193,17 +193,18 @@ E.RegisterEvent("PLAYER_REGEN_ENABLED", nextUp)
 -- group, and for food and water it is the quickest way to find each other
 local GROUP = { po = true, tp = true, su = true, fw = true }
 local function inviteLead(row)
-    if row.unclear or not GROUP[row.code] or E.InGroupWith(row.key) then return nil end
+    if row.unclear or row.invited or not GROUP[row.code] or E.InGroupWith(row.key) then return nil end
     return { label = "Invite", glyph = "addplayer", click = function() J.InviteLead(row) end }
 end
 
 -- A new customer in chat or by whisper
 E.On("LEAD", function(row, new)
+    if row then J.AutoInvite(row) end          -- first: the popup says so
     if not (row and new and (E.char.open or row.market) and E.P.popups) then return end
     B.Popup({
         head = row.won and ("You won: " .. row.name .. " picked your bid")
             or row.whisper and (row.name .. " whispered you") or ("%s wants %s"):format(row.name, row.guess or S.byCode[row.code].name:lower()),
-        line = (row.won and E.Money(row.price) .. ". " or "") .. (J.Where(row) and J.Where(row) .. " " or "") .. (row.text ~= "" and row.text or row.market and "Asked on the live market." or ""),
+        line = (row.invited and "Invited to your group. " or "") .. (row.won and E.Money(row.price) .. ". " or "") .. (J.Where(row) and J.Where(row) .. " " or "") .. (row.text ~= "" and row.text or row.market and "Asked on the live market." or ""),
         icon = J.Icon(row), row = row, key = row.key, id = (row.won and "won " or "lead ") .. row.id, must = row.won,
         valid = function() return E.Reader.wanted[row.id] ~= nil end,
         yes = "Reply", onYes = function() J.Reply(E.Reader.wanted[row.id] or row) end,

@@ -10,6 +10,7 @@ _G.Handyman = E
 ns.E = E
 
 E.VERSION = (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON, "Version")) or "unknown"
+E.ADDON = ADDON
 E.ISSUES = "https://github.com/wouekk/Handyman-Forever/issues/new"          -- where Report.lua sends bugs
 
 local type, pairs, ipairs, pcall, tostring, tonumber = type, pairs, ipairs, pcall, tostring, tonumber
@@ -391,6 +392,7 @@ local DEFAULTS = {
     readChat = true,          -- list players asking for my services in public chat
     readWhispers = true,      -- list whispers that ask for a service, or follow an advert
     popups = true,
+    autoInvite = false,       -- invite new customers without a click (J.AutoInvite): everybody chooses that for themselves
     market = false,           -- join the live market: everybody chooses that for themselves
     rated = true,             -- others may give me stars
     jobPopups = true,         -- pop up posted jobs I can do, and lower bids than mine
