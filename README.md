@@ -8,17 +8,19 @@
 
 Works with every player on your realm through normal chat and whispers — no one else needs the addon.
 
-*This is a beta. Things may still change between versions, and bug reports are welcome in the comments.*
+*This is a beta. Things may still change between versions, and bug reports are welcome in the [issues](https://github.com/wouekk/Handyman-Forever/issues).*
 
 ## If you sell
 
 * **Offer by the recipe.** Every enchant, craft, and portal has its own switch and its own price. No price means you let your customer decide the tip.
-* **Advertise with one click.** Handyman writes the line from what you switched on and posts it in Trade, or in the services channel where there is one.
-* **Spot customers.** Players who whisper you, or ask in public chat for something you offer, show up in a list and a small popup.
+* **Advertise with one click.** Handyman writes the line from what you switched on and posts it in Trade, or in the services channel where there is one. The line keeps up when you change a price.
+* **Spot customers.** Players who whisper you, or ask in public chat for something you offer, show up in a list and a small popup. Ignore a long spam message once, and it won't come up again.
 * **Sell food and water by the stack.** Say how many stacks, and what they cost together.
 * **Choose where you meet.** Pick a meeting point, or offer to come to the customer for a price.
-* **Finish the job in a few clicks.** A small bar holds the buttons for each customer: open the profession or cast the spell, trade, done.
-* **Keep whispers in order.** Each customer gets a tab in a separate whisper window.
+* **Invite with one click.** Customers who want a portal, a summon, food, or water come with an Invite button. Handyman can also invite new customers by itself, if you switch that on.
+* **Keep whispers in order.** Each customer gets a tab in a separate whisper window, with their job on top.
+* **Finish the job in a few clicks.** Open the profession or cast the spell, trade, done. Mages pick the city from a small portal menu.
+* **Say thank you.** One button whispers your customer a friendly goodbye.
 * **See what you earned.** History keeps your finished jobs, today's gold, and the last seven days.
 
 <img src="art/page/feature-services.jpg" width="100%" alt="Sell by the recipe: the My services page">
@@ -28,15 +30,17 @@ Works with every player on your realm through normal chat and whispers — no on
   <img src="art/page/feature-stacks.jpg" width="49%" alt="Sell food and water by the stack: the mage section of My services">
 </p>
 
+<img src="art/page/feature-whisper.jpg" width="100%" alt="Chat, cast and trade in one window: the whisper window with a customer's job and the portal menu">
+
 <p align="center">
-  <img src="art/page/feature-popups.jpg" width="49%" alt="From whisper to paid in a few clicks: the popups and the job bar">
+  <img src="art/page/feature-popups.jpg" width="49%" alt="From whisper to paid in a few clicks: the popups and the offer bar">
   <img src="art/page/feature-history.jpg" width="49%" alt="Watch the gold add up: the History page">
 </p>
 
 ## If you buy
 
 * **See who is in your city.** One click shows only the players near you.
-* **Compare offers.** See who offers what, for how much, in which zone, and which badge they earned.
+* **Compare offers.** See who offers what, for how much, in which zone, and which badge they earned. Until you pick a service, players in your zone come first, then the best badges.
 * **Request a service.** Say what you need and the most you'll pay. Players bid lower, and you pick one.
 * **Search a recipe** to find the players who can make it.
 * **Find them on the map.** Players on the live market show as pins on the world map and the minimap, with an icon for their service. OpenMap works too.
@@ -54,13 +58,21 @@ The live market connects Handyman users with each other. It is **off until you j
 
 Without it, Handyman still works with everyone through normal chat and whispers.
 
+## Badges
+
+Do good work and it shows. After a completed trade between two Handyman users, you can give each other a thumb up or down. There are no comments, and it's one vote a day for the same player.
+
+<img src="art/page/feature-badges.jpg" width="100%" alt="Good work earns a badge: Verified, Trusted, Certified and Master Artisan for your work, Patron and Gilded Patron for your tips">
+
+* **For your work.** Trades, different customers, and thumbs up take you from Verified to Trusted, Certified, and Master Artisan.
+* **For your tips.** Tip 5g within a day and you are a Patron for 24 hours. Tip 10g and you are a Gilded Patron for 7 days. Only services you asked for through Handyman count, and the badge is just for looks.
+* **A recommendation, not proof.** Each player's own addon counts these numbers, and there is no server to check them.
+
 ## You stay in control
 
 * Nothing is whispered or posted in visible chat without your click or command.
-* Votes are a thumb up or down after a completed trade between two Handyman users, one a day for the same player, with no comments. Together with trades and different customers they earn a badge: Verified, Trusted, Certified, or Master Artisan.
-* Tip well and you get a gold badge beside your name: Patron for 24 hours after 5g in tips within a day, Gilded Patron for 7 days after 10g. Only tips for services you asked for through Handyman count. It is for looks only and never changes the order of the market or a price. Handyman can't check other players' tips.
-* Badges are based on player votes and on numbers each player's own addon counts. Handyman has no server that could check them, so take a badge as a recommendation, not as proof.
-* Prices are up to the players, with one exception: conjured food and water cost at least 1g for 3 stacks on the live market. A price far below what others asked in the last seven days is marked "unusually low", but it is never blocked.
+* Handyman invites nobody by itself unless you switch it on. Then everyone who asks for something you offer, by whisper or in public chat, gets one invite while you are open for work.
+* Prices are up to the players. One far below what others ask is marked "unusually low", but never blocked. Only conjured food and water have a lowest price: 1g for 3 stacks on the live market.
 * Payment is in-game gold through the normal trade window.
 
 ## Services
@@ -105,9 +117,12 @@ Want to look around first? Type `/handy test` to add made-up players, and `/hand
 
 * Made for World of Warcraft: Forever only.
 * Four looks to pick from: brown, gray, black, and blue.
+* Every offer you post starts with the tag [Handyman].
 * Works on its own. With EllesmereUI installed, it follows your accent color and can use its font.
 * The window is in English, and Handyman only understands requests in chat that are written in English.
 * Trial accounts can't use the live market, because the game doesn't let them send addon messages.
+
+<img src="art/page/feature-looks.jpg" width="100%" alt="Four looks to pick from: brown, gray, black, and blue">
 
 ## Credits
 
