@@ -3,7 +3,7 @@
 ## 0.29.0 - 2026-12-30
 Patron badges for players who tip well.
 
-- Tip 5g or more within 24 hours and you are a Patron for 24 hours. Tip 10g or more and you are a Gilded Patron for 7 days. A tip is what you pay on top of the price in a completed trade, or all of it when the player works for tips.
+- Tip 5g or more within 24 hours and you are a Patron for 24 hours. Tip 10g or more and you are a Gilded Patron for 7 days. A tip is what you pay on top of the price in a completed trade, or all of it when the player works for tips. Only services you asked for through Handyman count.
 - The gold badge stands beside your name on the market, on requests, in the customer list, on whisper tabs and at the top of your own window. Other Handyman users see it while you are on the live market.
 - It is for looks only. It changes no order, no price and nothing you can do.
 - Small gold stars twinkle around it. Settings, under Look, has a switch for them: Show Patron sparkles.

@@ -4,8 +4,8 @@
 --  and without a tooltip (Marcin):
 --  nothing here may ever change an order, a price or what somebody can do.
 --    * HandymanDB.patron = { tips = { { amount, ts } }, rank, expiresAt, unseen }.
---      A tip is what I paid on top of the price, in a completed trade with somebody
---      who did a service for me (Jobs.lua tells). Tips count for 24 hours.
+--      A tip is what I paid on top of the price, in a completed trade for a
+--      service I had asked for through Handyman (Jobs.lua tells). Other gold never counts. Tips count for 24 hours.
 --    * Message: T~rank~expires, to everybody with my other repeats and to whom I ask
 --      for a service. Older versions don't know it and ignore it. Without a rank
 --      nothing is sent; a rank of 0 takes back what was said.
@@ -83,29 +83,6 @@ end
 function P.Paid(price, before, after)
     if not price then return end
     add(math.max(0, after - price) - math.max(0, before - price))
-end
-
--- Gold for a player I had no order with. It counts when they sell something, and the
--- dearest thing on their list that it covers is taken for what I bought.
-function P.Loose(key, gold)
-    if gold <= 0 then return end
-    local d = E.Market.offers[key]
-    if d then
-        local best, tips = 0, false
-        for _, o in pairs(d.list) do
-            for id, p in pairs(o.items) do
-                p = o.packs and o.packs[id] and o.packs[id][2] or p
-                if p == 0 then tips = true elseif p <= gold and p > best then best = p end
-            end
-        end
-        if best > 0 or tips then add(gold - best) end
-        return
-    end
-    -- seen selling in chat: the price is not known, unless they said that they work for tips
-    for _, c in pairs(E.Market.chat) do
-        local text = c.key == key and c.text:lower()
-        if text and text:find("%f[%a]tips?%f[%A]") and not text:find("%d%s*[gsc]%f[%A]") then add(gold) return end
-    end
 end
 
 -------------------------------------------------------------------------------

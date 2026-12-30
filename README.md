@@ -58,7 +58,7 @@ Without it, Handyman still works with everyone through normal chat and whispers.
 
 * Nothing is whispered or posted in visible chat without your click or command.
 * Votes are a thumb up or down after a completed trade between two Handyman users, one a day for the same player, with no comments. Together with trades and different customers they earn a badge: Verified, Trusted, Certified, or Master Artisan.
-* Tip well and you get a gold badge beside your name: Patron for 24 hours after 5g in tips within a day, Gilded Patron for 7 days after 10g. It is for looks only and never changes the order of the market or a price. Handyman can't check other players' tips.
+* Tip well and you get a gold badge beside your name: Patron for 24 hours after 5g in tips within a day, Gilded Patron for 7 days after 10g. Only tips for services you asked for through Handyman count. It is for looks only and never changes the order of the market or a price. Handyman can't check other players' tips.
 * Badges are based on player votes and on numbers each player's own addon counts. Handyman has no server that could check them, so take a badge as a recommendation, not as proof.
 * Prices are up to the players, with one exception: conjured food and water cost at least 1g for 3 stacks on the live market. A price far below what others asked in the last seven days is marked "unusually low", but it is never blocked.
 * Payment is in-game gold through the normal trade window.
