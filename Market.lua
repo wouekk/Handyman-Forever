@@ -9,6 +9,7 @@
 --
 --  Everybody:  ? who is there   O my offers   C closed   Q my job   X job over
 --              B my bid (0 = taken back)      R votes (Votes.lua)
+--              P where I am (Places.lua)   T my Patron badge (Patron.lua, 0.29.0)
 --  Whispered:  A I want your service   W you won my job   Y on my way
 --              N sorry, no   F finished   K the customer cancelled (0.16.0)
 --  Since 0.16.0 Y, N, F and K end with the service, as one player can do two
@@ -206,6 +207,7 @@ local function tell(to)
         if M.jobs[owner] and M.jobs[owner].id == b.id then N.Send(bidText(owner, b), to, "B" .. owner) end
     end
     if r then N.Send(r, to, "R") end
+    E.Patron.Tell(to)
 end
 
 -- After a change of mine: tell everybody once I'm done changing. A service with
@@ -795,6 +797,7 @@ function M.Ask(row, note, stacks, come)
             text = N.Pack(text, stacks)
         end
         N.Send(text, d.addr)
+        E.Patron.Tell(d.addr)
     end
     local wants = M.Wants(row)
     local what = #wants > 0 and S.Labels(row.code, wants) or note ~= "" and note or nil
@@ -819,7 +822,7 @@ function M.Finish(o)
     if j and j.picked == o.key and j.code == o.code then M.CloseJob(true) end
     changed()
     if o.demo or not listed then return end
-    E.Jobs.Remember({ side = "hire", code = o.code, what = o.what or S.byCode[o.code].name, who = o.name, key = o.key, paid = o.paid or 0, traded = o.traded })
+    E.Jobs.Remember({ side = "hire", code = o.code, what = o.what or S.byCode[o.code].name, who = o.name, key = o.key, paid = o.paid or 0, traded = o.traded, price = o.price })
     E.Bar.Rate(o, "s")
 end
 
@@ -1230,7 +1233,7 @@ function M.Accept(bid)
     if bid.listed then
         M.Ask({ who = bid.who, code = j.code, recipe = j.recipe, recipes = j.recipes, price = bid.price, n = j.stacks, sum = j.stacks and bid.price }, M.Words(j), j.stacks)
     else
-        if not bid.demo then N.Send(N.Pack("W", j.id, bid.price), bid.addr) end
+        if not bid.demo then N.Send(N.Pack("W", j.id, bid.price), bid.addr); E.Patron.Tell(bid.addr) end
         local o = addOrder(bid, j.code, bid.price, M.Title(j) .. (j.stacks and ", " .. S.Stacks(j.stacks) or ""))
         local d = M.offers[bid.key]
         o.place = d and E.Places.Of(d) or nil
@@ -1310,6 +1313,7 @@ end)
 function M.Forget()
     M.offers, M.jobs, early = {}, {}, {}
     E.Places.Forget()
+    E.Patron.Forget()
     changed(true)
 end
 

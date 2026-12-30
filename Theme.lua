@@ -1063,6 +1063,153 @@ function T.SetBadge(texture, tier)
     texture:SetTexture(MEDIA .. "Badges\\" .. E.Badges.TIERS[tier].file)
 end
 
+-------------------------------------------------------------------------------
+--  Patron badges (Patron.lua) and their sparkles. Only the game's own animations,
+--  no OnUpdate. Always gold, whatever the theme. Settings can switch the sparkles off.
+-------------------------------------------------------------------------------
+local FADE_IN, FADE_OUT = 0.7, 0.9
+local GOLD = { { 1, 0.80, 0.36 }, { 1, 0.90, 0.55 } }          -- by rank
+
+local function step(group, kind, order, sec)
+    local a = group:CreateAnimation(kind)
+    a:SetOrder(order)
+    a:SetDuration(sec)
+    a:SetSmoothing("IN_OUT")
+    return a
+end
+
+-- A star that lights up, turns a little and goes out again. wait: seconds before that
+-- in every round of cycle seconds, so that several don't light up together
+local function twinkle(frame, size, layer)
+    local t = frame:CreateTexture(nil, layer or "OVERLAY", nil, 3)
+    t:SetTexture(MEDIA .. "sparkle")
+    t:SetBlendMode("ADD")
+    t:SetSize(size, size)
+    t:SetAlpha(0)
+    local g = t:CreateAnimationGroup()
+    g:SetLooping("REPEAT")
+    local first, last = {}, {}
+    for i, kind in ipairs({ "Alpha", "Scale", "Rotation" }) do
+        first[i], last[i] = step(g, kind, 1, FADE_IN), step(g, kind, 2, FADE_OUT)
+    end
+    first[1]:SetFromAlpha(0); last[1]:SetToAlpha(0)
+    first[2]:SetScaleFrom(0.4, 0.4); first[2]:SetScaleTo(1, 1)
+    last[2]:SetScaleFrom(1, 1); last[2]:SetScaleTo(0.5, 0.5)
+    first[3]:SetDegrees(20); last[3]:SetDegrees(20)
+    t.group = g
+    function t:Tune(rank, wait, cycle, peak)
+        self:SetVertexColor(GOLD[rank][1], GOLD[rank][2], GOLD[rank][3], 1)
+        self:SetAlpha(0)          -- a new colour also resets the alpha
+        first[1]:SetToAlpha(peak); last[1]:SetFromAlpha(peak)
+        for i = 1, 3 do
+            first[i]:SetStartDelay(wait)
+            last[i]:SetEndDelay(cycle - wait - FADE_IN - FADE_OUT)
+        end
+    end
+    return t
+end
+
+-- Runs the stars of f for a rank: f.stars[i] = { star, wait }. extra: a texture with a
+-- .group for Gilded Patrons only. They start again whenever f comes back on screen.
+local CYCLE, PEAK = { 5, 3.6 }, { 0.75, 1 }
+local function sparkle(f, few, extra)
+    local on = 0
+    local function run()
+        for i, s in ipairs(f.stars) do
+            s[1].group:Stop()
+            if on == 2 or on == 1 and i <= few then s[1].group:Play() end
+        end
+        if extra then
+            extra.group:Stop()
+            if on == 2 then extra.group:Play() end
+        end
+    end
+    f:HookScript("OnShow", function() if on > 0 then run() end end)
+    return function(rank)
+        rank = E.P.patronSparkles and rank or 0
+        if rank == on then return end
+        on = rank
+        for _, s in ipairs(f.stars) do
+            s[1]:SetShown(on > 0)
+            if on > 0 then s[1]:Tune(on, s[2] * CYCLE[on], CYCLE[on], PEAK[on]) end
+        end
+        if extra then extra:SetShown(on == 2) end
+        run()
+    end
+end
+
+function T.SetPatron(texture, rank)
+    -- a big picture shown small: "TRILINEAR" keeps it smooth
+    texture:SetTexture(MEDIA .. "Badges\\" .. E.Patron.RANKS[rank].file, nil, nil, "TRILINEAR")
+end
+
+-- The badge of a Patron, 18 wide unless size says so. :Set(key) shows theirs or hides
+-- it and gives the rank
+function T.Patron(parent, size)
+    size = size or 18
+    local f = CreateFrame("Frame", nil, parent)
+    f:SetSize(size, size)
+    f.art = f:CreateTexture(nil, "ARTWORK")
+    f.art:SetAllPoints()
+    -- the light around the edge of a gilded one
+    local halo = f:CreateTexture(nil, "BACKGROUND")
+    halo:SetTexture(MEDIA .. "halo")
+    halo:SetBlendMode("ADD")
+    halo:SetPoint("CENTER")
+    halo:SetSize(size * 1.7, size * 1.7)
+    halo:SetVertexColor(1, 0.80, 0.35, 1)
+    halo:SetAlpha(0.3)
+    halo.group = halo:CreateAnimationGroup()
+    halo.group:SetLooping("REPEAT")
+    for i, a in ipairs({ { 0.3, 0.9 }, { 0.9, 0.3 } }) do
+        local s = step(halo.group, "Alpha", i, 1.3)
+        s:SetFromAlpha(a[1]); s:SetToAlpha(a[2])
+    end
+    halo:Hide()
+    f.stars = {}
+    for i, s in ipairs({ { 0.34, 0.30, 0.62, 0 }, { -0.36, -0.24, 0.5, 0.5 }, { -0.30, 0.36, 0.44, 0.27 }, { 0.32, -0.34, 0.5, 0.55 } }) do
+        local star = twinkle(f, size * s[3])
+        star:SetPoint("CENTER", size * s[1], size * s[2])
+        f.stars[i] = { star, s[4] }
+    end
+    local play = sparkle(f, 2, halo)
+    function f:Set(key)
+        local rank = E.Patron.Of(key)
+        if rank > 0 then T.SetPatron(self.art, rank) end
+        play(rank)
+        self:SetShown(rank > 0)
+        return rank
+    end
+    f:Hide()
+    return f
+end
+
+-- A breath of gold on the row or header of a Patron, with a few stars along it.
+-- at: { x, y, size } of each star, from the left edge. bare: only the stars.
+-- :Set(rank), 0 for none
+function T.Shine(parent, at, bare)
+    local f = CreateFrame("Frame", nil, parent)
+    f:SetAllPoints()
+    f:SetFrameLevel(parent:GetFrameLevel())
+    local wash = T.Fill(f, "BACKGROUND", "gold", 1, 1)
+    wash:SetPoint("TOPLEFT", 3, -2); wash:SetPoint("BOTTOMRIGHT", -3, 2)
+    wash:SetShown(not bare)
+    f.stars = {}
+    for i, s in ipairs(at) do
+        local star = twinkle(f, s[3], "BACKGROUND")
+        star:SetPoint("CENTER", f, "LEFT", s[1], s[2])
+        f.stars[i] = { star, ((i - 1) * 0.29 + 0.12) % 0.6 }
+    end
+    local play = sparkle(f, 2)
+    function f:Set(rank)
+        if rank > 0 then gradient(wash, "HORIZONTAL", T.C.gold, rank == 2 and 0.10 or 0.05, T.C.gold, 0) end
+        play(rank)
+        self:SetShown(rank > 0 and E.P.patronSparkles)
+    end
+    f:Hide()
+    return f
+end
+
 -- Right of a piece of text: the badge of somebody who does services, or for a
 -- customer a thumb with "92% (12)" behind it
 function T.Score(parent, after)
@@ -1071,18 +1218,32 @@ function T.Score(parent, after)
     s.art:SetPoint("LEFT", after, "RIGHT", 5, 0)
     s.glyph:SetPoint("LEFT", after, "RIGHT", 7, 0)
     s.text:SetPoint("LEFT", s.glyph, "RIGHT", 3, 0)
-    function s:Set(tier)
+    s.patron = T.Patron(parent)
+    -- right of the badge, or of the name; the thumb comes after it
+    local function patron(key)
+        local rank = s.patron:Set(key)
+        s.patron:SetPoint("LEFT", s.art:IsShown() and s.art or after, "RIGHT", s.art:IsShown() and 2 or 5, 0)
+        s.glyph:SetPoint("LEFT", after, "RIGHT", rank > 0 and 28 or 7, 0)
+    end
+    -- key: whose it is, for the Patron badge beside it
+    function s:Set(tier, key)
         if tier then T.SetBadge(self.art, tier) end
         self.art:SetShown(tier ~= nil)
         self.glyph:Hide()
         self.text:SetText("")
+        patron(key)
     end
-    function s:Votes(up, down)
+    function s:Votes(up, down, key)
         self.art:Hide()
         self.glyph:SetShown(up + down > 0)
         self.text:SetText(up + down > 0 and ("%d%% (%d)"):format(floor(100 * up / (up + down)), up + down) or "")
+        patron(key)
     end
-    function s:Width() return self.art:IsShown() and 27 or self.glyph:IsShown() and 22 + self.text:GetStringWidth() or 0 end
+    function s:Width()
+        local gold = self.patron:IsShown()
+        if self.art:IsShown() then return gold and 47 or 27 end
+        return (gold and 23 or 0) + (self.glyph:IsShown() and 22 + self.text:GetStringWidth() or 0)
+    end
     s:Set(nil)
     return s
 end

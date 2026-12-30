@@ -438,7 +438,10 @@ local function traded(t)
     end
     local before, workNew, hireNew = work and work.paid or 0, work and not work.traded, hire and not hire.traded
     local sum = earned()
+    local spent = hire and hire.paid or 0
     settle(work, hire, t)
+    -- a tip is for who did something for me; what a customer of mine gets is change
+    if hire then E.Patron.Paid(hire.price, spent, hire.paid or 0) elseif not work then E.Patron.Loose(t.key, -net) end
     if job then
         if job.traded then job.paidAt = time() E.Fire("TRADED", job) end
     elseif work then

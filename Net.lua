@@ -43,7 +43,7 @@ end
 -------------------------------------------------------------------------------
 -- 1: an answer somebody waits for. 2: news for everybody. 3: offers, votes and
 -- all that newcomers are told, which comes again anyway.
-local ANSWER, BULK = { W = 1, A = 1, Y = 1, N = 1, F = 1, K = 1 }, { O = 3, R = 3, P = 3 }
+local ANSWER, BULK = { W = 1, A = 1, Y = 1, N = 1, F = 1, K = 1 }, { O = 3, R = 3, P = 3, T = 3 }
 local function rank(text, to)
     local kind = text:match("^[^~]*")
     if to then return ANSWER[kind] or 3 end

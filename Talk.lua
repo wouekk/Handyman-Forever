@@ -294,11 +294,13 @@ local function build()
         b:SetScript("OnClick", function(_, which)
             if which == "MiddleButton" then closeTab(b.key) else select(b.key) end
         end)
-        T.Hover(b)
         T.Tip(b, function(_, t)
             t:AddLine(people[b.key].name)
             T.TipLine(t, "Middle-click closes this tab.", "faint")
         end)
+        b.patron = T.Patron(b)
+        b.patron:SetPoint("LEFT", b.text, "RIGHT", 4, 0)
+        T.Hover(b)
         win.tabs[i] = b
     end
     win.close = T.IconButton(win.body, "close", 24, function() closeTab(current) end, "Close this talk")
@@ -357,15 +359,21 @@ end
 
 function refresh()
     if not win or not win:IsShown() then return end
+    local x = 12
     for i, b in ipairs(win.tabs) do
         local p = people[tabs[i] or ""]
         b.key = p and p.key
         b:SetShown(p ~= nil)
         if p then
             b.text:SetText(p.name:match("^%S+"))
+            T.Within(b.text, 72)
             T.Color(b.text, (p.key == current or p.new) and "text" or "dim")
             b.bar:SetShown(p.key == current or p.new == true)
             b.bar:SetAlpha(p.key == current and 1 or 0.45)
+            -- the tab of a Patron is wider, for the badge
+            b:SetWidth(b.patron:Set(p.key) > 0 and 112 or 90)
+            b:SetPoint("TOPLEFT", x, -8)
+            x = x + b:GetWidth() + 2
         end
     end
     local p = people[current or ""]
@@ -385,6 +393,7 @@ function refresh()
 end
 
 E.On("JOBS", function() refresh() end)
+E.On("PATRON", function() refresh() end)
 E.RegisterEvent("GROUP_ROSTER_UPDATE", function() refresh() end)
 
 -- When we last wrote to each other

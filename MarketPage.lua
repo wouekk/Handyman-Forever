@@ -21,7 +21,7 @@ local fit                                              -- the next refresh gives
 local ui = {}
 
 -- Nobody is on the market without choosing it
-local SHARED = "Join to see what other Handyman users offer and need. They see your name, class, zone, offers, requests, bids, badge and how many trades and votes you have, and where you are while you are open for work. Leave any time in Settings."
+local SHARED = "Join to see what other Handyman users offer and need. They see your name, class, zone, offers, requests, bids, badges and how many trades and votes you have, and where you are while you are open for work. Leave any time in Settings."
 local function off() return not E.P.market and not E.Test.on end
 
 local function goLive()
@@ -166,6 +166,7 @@ local function makeRow(parent)
     r.name = T.Text(r, "strong")
     r.name:SetPoint("TOPLEFT", 60, -10)
     r.score = T.Score(r, r.name)
+    r.shine = T.Shine(r, { { 210, 19, 8 }, { 330, -18, 7 }, { 392, 17, 8 } })
     r.sub = T.Text(r, "sub", "dim")
     r.sub:SetPoint("TOPLEFT", 60, -29)
     r.sub:SetWidth(262)
@@ -213,7 +214,6 @@ local function makeRow(parent)
             end
             placeLines(t, g.who)
             if g.low then priceLines(t, g.low) end
-            E.Badges.Tip(t, g.who.key)
         elseif it.offer then
             local o = it.offer
             t:AddLine(o.who.name)
@@ -222,7 +222,6 @@ local function makeRow(parent)
             if o.chat then T.TipLine(t, o.text, "text", true) end
             if o.recipe and o.recipe > 0 then T.TipLine(t, S.Label(o.code, o.recipe), "gold") end
             if not o.chat then priceLines(t, o) end
-            if not o.chat then E.Badges.Tip(t, o.who.key) end
             if o.chat then T.TipLine(t, "Seen in public chat. No Handyman there, so you whisper them yourself.", "dim", true) end
             if o.rival then T.TipLine(t, "Go lower sets your price to " .. E.Money(M.Lower(o) or 1) .. ".", "gold", true) end
         elseif it.job then
@@ -346,6 +345,8 @@ local function fillRow(r, it)
     r.no:SetShown(it.order ~= nil)
     r.pin:SetShown(it.order ~= nil and not it.order.come and it.order.place ~= nil and it.order.place.x ~= nil)
     r.fold:SetShown(it.folds and not it.offer or false)
+    local who = it.order or it.job or it.group and it.group.who or it.offer.who
+    r.shine:Set(it.child and 0 or (E.Patron.Of(who.key)))
     if it.child then
         local o = it.offer
         r.mark:SetShown(o.me or false)
@@ -364,7 +365,7 @@ local function fillRow(r, it)
         r.mark:SetShown(true)
         r.icon:SetTexture(S.byCode[o.code].icon)
         r.name:SetText(named(o))
-        r.score:Set(nil)
+        r.score:Set(nil, o.key)
         local taken = o.state == "taken"
         r.sub:SetText(not taken and "Asked, waiting for an answer" or o.come and "Comes to you. Stay in the inn or city."
             or o.place and L.Name(o.place) and "Meet at " .. L.Name(o.place) .. "."
@@ -375,7 +376,7 @@ local function fillRow(r, it)
     elseif it.group and not it.offer then
         local g = it.group
         r.mark:SetShown(g.me or false)
-        r.score:Set(g.tier)
+        r.score:Set(g.tier, g.who.key)
         r.fold:SetGlyph(unfolded[g.who.key] and "up" or "down")
         fillGroup(r, g)
     elseif it.offer then
@@ -383,7 +384,7 @@ local function fillRow(r, it)
         r.mark:SetShown(o.me or false)
         r.icon:SetTexture(S.byCode[o.code].icon)
         r.name:SetText(o.me and "You" or named(o.who))
-        r.score:Set(g and g.tier)
+        r.score:Set(g and g.tier, o.who.key)
         if o.chat then
             r.sub:SetText((T.Code("faint") .. "Chat %s|r  %s"):format(E.Ago(o.chat), o.text))
             r.price:SetText(""); r.cap:SetText("")
@@ -401,7 +402,8 @@ local function fillRow(r, it)
         r.mark:SetShown(j.me or mine ~= nil)
         r.icon:SetTexture(S.byCode[j.code].icon)
         r.name:SetText(j.me and "Your request" or named(j))
-        r.score:Votes(E.Votes.Of(j.key, "b"))
+        local up, down = E.Votes.Of(j.key, "b")
+        r.score:Votes(up, down, j.key)
         r.sub:SetText(j.picked and "Waiting for " .. (j.pickedName or "them") .. " to answer" or join(M.Title(j), M.Note(j), M.Zone(j.map)))
         r.price:SetText(low and price(low.price) or j.price > 0 and E.Money(j.price) or "open")
         r.cap:SetText(low and (#bids == 1 and "1 bid" or "lowest of " .. #bids) or j.price > 0 and "pays up to" or "no bids yet")
@@ -511,7 +513,7 @@ local function fillBid(r, b)
     local job = openJob()
     local low = job and M.Lowest(job)
     r.name:SetText(b.me and "You" or named(b))
-    r.score:Set((E.Badges.Of(b.key)))
+    r.score:Set((E.Badges.Of(b.key)), b.key)
     r.rank:SetText(b.listed and "List price" or b.rank > 0 and "Skill " .. b.rank or "")
     r.price:SetText(price(b.price))
     local right = math.max(190, 118 + r.price:GetStringWidth())

@@ -106,19 +106,3 @@ function B.Votes(up, down)
     if n == 0 then return nil end
     return ("%d%% thumbs up from %s"):format(math.floor(100 * up / n), many(n, "vote", "votes"))
 end
-
--- What a tooltip says about somebody who does services
-function B.Tip(tip, key)
-    local tier, r = B.Of(key)
-    local t = tier and B.TIERS[tier]
-    E.Theme.TipLine(tip, t and "|cff" .. t.colour .. t.name .. "|r, based on player votes" or "No badge yet", "dim")
-    if r and r.trades > 0 then
-        E.Theme.TipLine(tip, many(r.trades, "trade", "trades") .. " with " .. many(r.buyers, "customer", "customers") .. ", "
-            .. (B.Votes(r.up, r.down) or "no votes yet"), "dim", true)
-    end
-    local up = key == E.MyKey() and B.TIERS[(tier or 0) + 1]
-    if up then
-        E.Theme.TipLine(tip, ("Next is %s: %d trades with %d customers, and %d votes with %d%% thumbs up."):format(up.name, up.trades, up.buyers,
-            up.votes, up.approval * 100 + 0.5), "faint", true)
-    end
-end

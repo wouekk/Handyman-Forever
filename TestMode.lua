@@ -3,7 +3,8 @@
 --  /handy test fills the market and the customer list with made-up players, so
 --  everything can be tried alone. They bid, undercut and answer. Nothing is sent
 --  for them, and until they are cleared your own offers and job stay private.
---  /handy test clear removes them.
+--  /handy test clear removes them. /handy test patron 1 (or 2) shows the Patron badge
+--  on me, on my own screen only.
 -------------------------------------------------------------------------------
 local _, ns = ...
 local E = ns.E
@@ -44,6 +45,7 @@ local function clear()
     for k, d in pairs(M.offers) do if d.demo then M.offers[k] = nil end end
     for k, j in pairs(M.jobs) do if j.demo then M.jobs[k] = nil end end
     forget()
+    E.Patron.Forget(true)
     if E.char.job and E.char.job.demo then E.char.job = nil end
     E.Fire("LEAD"); E.Fire("JOBS"); E.Fire("OPEN"); E.Fire("PLACES")
 end
@@ -84,6 +86,10 @@ local function market(code, recipe)
     end
     job("Demo Elric", "PALADIN", code, recipe, "I have the mats", 25000, { "Demo Alden", "PRIEST", 22000 }, { "Demo Brisa", "MAGE", 19500 })
     job("Demo Fenna", "HUNTER", "lo", 0, "Three lockboxes", 0)
+    for name, p in pairs({ ["demo alden"] = { 2, 6 * 86400 }, ["demo brisa"] = { 1, 18 * 3600 }, ["demo elric"] = { 2, 6 * 86400 },
+        ["demo fenna"] = { 1, 18 * 3600 }, ["demo customer"] = { 1, 18 * 3600 } }) do
+        E.Patron.Demo(name, p[1], p[2] + 59)
+    end
     E.Fire("MARKET"); E.Fire("PLACES")
 end
 
@@ -130,7 +136,7 @@ end
 
 function X.Run(off)
     clear()
-    if off then E.Print("Demo players removed.") return end
+    if off then E.Patron.Preview(nil) E.Print("Demo players removed.") return end
     X.on, E.char.testOpen = true, E.char.open == true
     local offered = E.Services.Offered()
     local code = offered[1] and offered[1].code or "en"
@@ -149,6 +155,16 @@ function X.Run(off)
     end
     E.UI.Open("market")
     E.Print("Demo players added. /handy test clear removes them.")
+end
+
+-- The badge and its sparkles on my own name. Nobody else sees it, and it saves nothing.
+function X.Patron(rank)
+    local r = E.Patron.RANKS[rank]
+    if not r then E.Print("Type /handy test patron 1 for Patron, or /handy test patron 2 for Gilded Patron.") return end
+    E.UI.Open()
+    E.Patron.Preview(rank)
+    E.UI.Refresh()
+    E.Print("This is how %s looks on you. Only you see it, /handy test clear ends it.", r.name)
 end
 
 E.On("LOGIN", function()

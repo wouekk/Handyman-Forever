@@ -407,6 +407,7 @@ local DEFAULTS = {
     stayOpen = false,         -- still open for work after a new login
     bar = {}, window = {}, popup = {}, rate = {}, talkWindow = {}, report = {}, advertWindow = {}, adSkip = {}, offerPos = {},
     minimap = { show = true, angle = 160 },
+    patronSparkles = true,    -- small gold stars around the badges of Patrons
     debug = false,
 }
 
@@ -493,6 +494,7 @@ function E.InitDB()
     run("saved data", dated, HandymanDB)
     local db = merge(HandymanDB, {
         version = VERSION, profile = DEFAULTS, chars = {}, history = {}, hidden = {}, users = {}, ratings = {}, seen = {}, prices = {},
+        patron = { tips = {}, rank = 0, expiresAt = 0 },       -- what I tipped, and the badge it gave me (Patron.lua)
         ignored = {},         -- { { text, at } }: chat lines that are no customers, without who wrote them (ChatReader.lua)
     })
     for i = #db.ignored, 1, -1 do
@@ -558,12 +560,13 @@ SlashCmdList["HANDYMAN"] = function(msg)
     elseif cmd == "report" then
         E.Report.Open()
     elseif cmd == "test" then
-        E.Test.Run(rest:lower() == "clear")
+        local what, rank = rest:lower():match("^(%S*)%s*(%S*)$")
+        if what == "patron" then E.Test.Patron(tonumber(rank)) else E.Test.Run(what == "clear") end
     elseif cmd == "status" then
         E.Print("%s, %s, %d service(s) offered, market %s with %d other(s)%s", E.VERSION, E.char.open and "open" or "closed",
             #E.Services.Offered(), E.Net.state, E.Market.Players(),
             E.lastError and (", last error: " .. E.lastError) or "")
     else
-        E.Print("/handy, /handy post, /handy open, /handy close, /handy bar, /handy status, /handy report, /handy test, /handy test clear")
+        E.Print("/handy, /handy post, /handy open, /handy close, /handy bar, /handy status, /handy report, /handy test, /handy test patron 1, /handy test patron 2, /handy test clear")
     end
 end

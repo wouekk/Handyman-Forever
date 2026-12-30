@@ -145,3 +145,30 @@ for n, half in BADGES.items():
     rgb = np.stack([f(a[..., i] * w[..., 0]) for i in range(3)], -1) / np.maximum(al, 1 / 255)[..., None]
     al[al < 0.02] = 0
     Image.fromarray(np.clip(np.dstack([rgb, al * 255]) + .5, 0, 255).astype('uint8')).save(f'{OUT}/Badges/badge_{n}.tga')
+
+# The Patron badges, also from Marcin's pictures. 128 wide. Both pictures have loose specks and
+# round blots of light outside the gold edge, so only what lies inside the shape stays.
+half = {'patron': 924, 'gilded_patron': 924}      # half the width of the diamond, in a picture 2048 wide
+for n, h in half.items():
+    im = Image.open(f'{HERE}/badges/{n}.png').convert('RGBA'); k = im.width / 2048
+    a = np.asarray(im).astype('float32'); yy, xx = np.mgrid[0:im.height, 0:im.width].astype('float32')
+    dx, dy = np.abs(xx - (im.width - 1) / 2) / k, np.abs(yy - (im.height - 1) / 2) / k
+    far, out = dx + dy, np.maximum(dx, dy)
+    shape = far <= h
+    if n == 'gilded_patron': shape |= (out <= 541) | ((out <= 694) & (far <= 984))        # the plates behind the diamond
+    a[..., 3] *= shape
+    c, r = im.width / 2, round(h * k)
+    a = a[round(c - r):round(c + r), round(c - r):round(c + r)]; w = a[..., 3] / 255
+    f = lambda ch: np.asarray(Image.fromarray(ch).resize((128, 128), Image.LANCZOS))
+    al = np.clip(f(w), 0, 1)
+    rgb = np.stack([f(a[..., i] * w) for i in range(3)], -1) / np.maximum(al, 1 / 255)[..., None]
+    al[al < 0.02] = 0
+    Image.fromarray(np.clip(np.dstack([rgb, al * 255]) + .5, 0, 255).astype('uint8')).save(f'{OUT}/Badges/badge_{n}.tga')
+
+# their sparkle, a star with four points, and the light around the edge of the gilded one
+y, x = np.mgrid[0:32 * SS, 0:32 * SS].astype(float); dx, dy = np.abs((x + .5) / SS - 16) / 15, np.abs((y + .5) / SS - 16) / 15
+k = np.clip(1 - np.sqrt(dx) - np.sqrt(dy), 0, 1) * 3 + .55 * np.clip(1 - np.hypot(dx, dy) / .45, 0, 1) ** 2
+save(Image.fromarray((255 * np.clip(k, 0, 1)).astype('uint8')).resize((32, 32), Image.LANCZOS), 'sparkle')
+y, x = np.mgrid[0:64, 0:64].astype(float); far = np.abs(x - 31.5) + np.abs(y - 31.5)
+k = np.where(far > 18, np.clip(1 - (far - 18) / 13, 0, 1) ** 1.6, np.clip(1 - (18 - far) / 7, 0, 1) ** 2)
+save(Image.fromarray((255 * k).astype('uint8')), 'halo')

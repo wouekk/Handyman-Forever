@@ -56,7 +56,9 @@ local function customerRow(parent)
     r.icon:SetPoint("LEFT", 14, 0)
     r.name = T.Text(r, "strong")
     r.name:SetPoint("TOPLEFT", 60, -10)
-    r.name:SetWidth(WORDS)
+    r.patron = T.Patron(r)
+    r.patron:SetPoint("LEFT", r.name, "RIGHT", 5, 0)
+    r.shine = T.Shine(r, { { 150, 19, 8 }, { 262, -18, 7 }, { 306, 16, 8 } })
     r.sub = T.Text(r, "sub", "dim")
     r.sub:SetPoint("TOPLEFT", 60, -29)
     r.sub:SetWidth(WORDS)
@@ -110,6 +112,9 @@ local function fillCustomer(r, it)
     r.talk:SetPoint("RIGHT", job and r.show or r.yes, "LEFT", -2, 0)
     r.icon:SetTexture(J.Icon(d))
     r.name:SetText(("|cff%s%s|r  %s"):format(E.ClassHex(d.class), d.name, J.What(d)))
+    local rank = r.patron:Set(d.key)
+    r.shine:Set(rank)
+    T.Within(r.name, rank > 0 and WORDS - 23 or WORDS)
     if job then
         r.sub:SetText(d.paid > 0 and ("|cfff0c869Paid " .. E.Money(d.paid) .. "|r") or d.come and J.Where(d) or ("Taken, " .. (d.unclear and "no price yet" or d.price > 0 and E.Money(d.price) or "for a tip")))
         r.yes:SetLabel("Done")
@@ -324,11 +329,6 @@ local function buildLog(page)
     log.badge.art:SetAllPoints()
     log.badge.name = T.Text(log.badge, "cap", "dim", "CENTER")
     log.badge.name:SetPoint("TOP", 0, -56)
-    log.badge:EnableMouse(true)
-    T.Tip(log.badge, function(_, t)
-        t:AddLine("Your badge")
-        E.Badges.Tip(t, E.MyKey())
-    end)
     for i = 1, 7 do
         local b = CreateFrame("Frame", nil, top)
         b:SetSize(28, BAR_H + 34)
@@ -540,7 +540,7 @@ local function buildSettings(page)
     end
 
     group("Live market")
-    switch("Join the live market", "Shares your name, class, zone, offers, requests, bids, trade and vote counts and place with its users.", "market", function(v) E.Fire("SWITCH_MARKET", v) end)
+    switch("Join the live market", "Shares your name, class, zone, place, offers, requests, bids, badges, trades and votes.", "market", function(v) E.Fire("SWITCH_MARKET", v) end)
     switch("Pop up new requests and lower bids", "Requests you can do, and players who bid under you.", "jobPopups")
     switch("Show my zone", nil, "zone", function() E.Fire("PLACE") end)
     switch("Show me on the map", "Where you are, or your meeting point, only while you are open for work.", "onMap", function() E.Fire("PLACE") end)
@@ -571,6 +571,7 @@ local function buildSettings(page)
     T.Button(advert, "Edit", 104, 28, function() E.AdvertEdit.Open() end):SetPoint("RIGHT", -16, 0)
 
     group("Look")
+    switch("Show Patron sparkles", "The gold shimmer around Patrons, players who tip well. Off leaves just the badge.", "patronSparkles", function() E.Fire("PATRON") end)
     local size = row("Window size")
     local ch = T.Choice(size, { { 0.85, "Small" }, { 1, "Normal" }, { 1.15, "Large" } }, 72, function() return E.P.scale end, function(v)
         E.P.scale = v
@@ -698,7 +699,68 @@ local function buildSide()
     side.today:SetPoint("BOTTOMRIGHT", -18, 28)
 end
 
+local function refreshMe()
+    local me, key = win.me, E.MyKey()
+    local rank, tier = me.patron:Set(key), E.Badges.Of(key)
+    me:SetShown(rank > 0)
+    if rank == 0 then return end
+    me.shine:Set(rank)
+    me.tier:SetShown(tier ~= nil)
+    if tier then T.SetBadge(me.tier, tier) end
+    me.name:SetPoint("RIGHT", me.patron, "LEFT", tier and -29 or -5, 0)
+    local _, class = E.Call(UnitClass, "player")
+    me.name:SetText(("|cff%s%s|r"):format(E.ClassHex(E.Str(class)), E.UnitFullName("player") or ""))
+    T.Within(me.name, tier and 155 or 178)
+end
+
+-- A new Patron badge: a banner over the page for a few seconds. With the window closed
+-- it waits until that opens.
+local toast
+local function buildToast()
+    toast = CreateFrame("Frame", nil, win.body)
+    toast:SetSize(330, 54)
+    toast:SetPoint("TOP", SIDE / 2, -HEAD - 10)
+    toast:SetFrameLevel(win.body:GetFrameLevel() + 40)
+    T.Slice(toast, "round", 8, 0.25, "BACKGROUND", -4):SetColor({ 0, 0, 0 }, 1)
+    local c = T.Card(toast, "raised")
+    c:SetAllPoints()
+    c.edge:SetColor("gold", 0.8)
+    toast.shine = T.Shine(c, { { 120, 19, 9 }, { 215, -18, 8 }, { 300, 14, 9 } })
+    toast.patron = T.Patron(c, 34)
+    toast.patron:SetPoint("LEFT", 14, 0)
+    toast.head = T.Text(c, "head", "gold")
+    toast.head:SetPoint("TOPLEFT", 60, -10)
+    toast.line = T.Text(c, "sub", "dim")
+    toast.line:SetPoint("TOPLEFT", 60, -30)
+    toast.line:SetText("Thank you for tipping the artisans of Azeroth.")
+    local g = toast:CreateAnimationGroup()
+    g:SetToFinalAlpha(true)
+    local up, down = g:CreateAnimation("Alpha"), g:CreateAnimation("Alpha")
+    up:SetOrder(1); up:SetDuration(0.2); up:SetFromAlpha(0); up:SetToAlpha(1)
+    down:SetOrder(2); down:SetStartDelay(5); down:SetDuration(0.4); down:SetFromAlpha(1); down:SetToAlpha(0)
+    T.On(g, "OnFinished", function() toast:Hide() end)
+    toast.group = g
+end
+local function dressToast()
+    if toast then toast.shine:Set(toast.patron:Set(E.MyKey())) end
+end
+E.On("PATRON", dressToast)
+local function welcome()
+    if not UI.IsShown() then return end
+    local rank = E.Patron.Of(E.MyKey())
+    E.db.patron.unseen = nil
+    if rank == 0 then return end          -- it ran out before the window opened
+    if not toast then buildToast() end
+    toast.head:SetText("You are now a " .. E.Patron.RANKS[rank].name)
+    dressToast()
+    toast.group:Stop()
+    toast:Show()
+    toast.group:Play()
+end
+E.On("PATRON_UP", welcome)
+
 local function refreshSide()
+    refreshMe()
     local n = #UI.Rows()
     side.badge:SetText(n > 0 and n or "")
     side.state:SetText(E.char.open and "Open for work" or "Closed")
@@ -726,6 +788,18 @@ local function build()
     win.close:SetPoint("TOPRIGHT", -16, -20)
     win.report = T.IconButton(head, "bug", 30, function() E.Report.Open() end, "Report a problem")
     win.report:SetPoint("RIGHT", win.close, "LEFT", -2, 0)
+    -- a Patron sees their own name and badges up here
+    local me = CreateFrame("Frame", nil, head)
+    me:SetSize(210, 28)
+    me:SetPoint("RIGHT", win.report, "LEFT", -8, 0)
+    me.shine = T.Shine(me, { { 138, 11, 8 }, { 112, -11, 7 }, { 92, 10, 8 } }, true)
+    me.patron = T.Patron(me)
+    me.patron:SetPoint("RIGHT", -4, 0)
+    me.tier = me:CreateTexture(nil, "ARTWORK")
+    me.tier:SetSize(22, 22)
+    me.tier:SetPoint("RIGHT", me.patron, "LEFT", -2, 0)
+    me.name = T.Text(me, "strong", "text", "RIGHT")
+    win.me = me
     for _, d in ipairs(DEF) do
         local page = CreateFrame("Frame", nil, win.body)
         page:SetPoint("TOPLEFT", SIDE + PAD, -HEAD - 20)
@@ -831,6 +905,7 @@ function UI.Open(name)
     if not win then build() end
     win:Show()
     UI.Show(name or current)
+    if E.db.patron.unseen then welcome() end
 end
 
 function UI.Toggle()
@@ -843,7 +918,7 @@ function UI.Tick()
     if current == "offer" then refreshHero() elseif current == "market" then E.MarketPage.Tick() end
 end
 
-for _, msg in ipairs({ "JOBS", "LEAD", "OPEN", "SERVICES", "MARKET", "VOTES" }) do
+for _, msg in ipairs({ "JOBS", "LEAD", "OPEN", "SERVICES", "MARKET", "VOTES", "PATRON" }) do
     E.On(msg, UI.Heard)
 end
 E.On("LOOKS_CHANGED", UI.Refresh)
