@@ -2,7 +2,7 @@
 --  Handyman / JobBar.lua
 --  Three small windows:
 --   * the popup: a new customer, a posted job, a lower bid;
---   * the stars after a job;
+--   * the vote after a job;
 --   * the job bar: the job you took on, with one button that casts the spell
 --     it needs. That button is a secure one, so the bar is only shown, moved
 --     or changed out of combat. Every cast is your own click.
@@ -313,31 +313,33 @@ E.On("JOB_OLD", function(job)
 end)
 
 -------------------------------------------------------------------------------
---  Stars after a job
+--  A thumb up or down after a job. at: when it was, if not just now
 -------------------------------------------------------------------------------
 local rate
-function B.Rate(who, side)
-    if not E.P.popups or who.demo or not E.Stars.May(who.key, side) then return end
+function B.Rate(who, side, at)
+    at = at or time()
+    -- one vote a day for the same person: who has it is not asked again
+    if not E.P.popups or who.demo or not E.Votes.May(who.key, side, at) or E.Votes.Mine(who.key, side, at) ~= 0 then return end
     local key, name = who.key, who.name
     if not rate then
         rate = T.Window({ name = "Handyman_Rate", width = 300, height = 112, store = E.P.rate, defPoint = "TOP", defY = -320, strata = "FULLSCREEN_DIALOG", corner = 22 })
         rate.head = T.Text(rate.body, "head", "text", "CENTER")
         rate.head:SetPoint("TOP", 0, -15)
         rate.head:SetWidth(236)
-        rate.stars = T.Stars(rate.body, 26, function() return rate.key and E.Stars.Mine(rate.key, rate.side) or 0 end, function(n)
+        rate.vote = T.Vote(rate.body, 30, function() return rate.key and E.Votes.Mine(rate.key, rate.side, rate.at) or 0 end, function(v)
             if early(rate) then return end
-            E.Stars.Give(rate.key, rate.side, n)
+            E.Votes.Give(rate.key, rate.side, v, rate.at)
         end)
-        rate.stars:SetPoint("TOP", 0, -41)
+        rate.vote:SetPoint("TOP", 0, -40)
         rate.line = T.Text(rate.body, "cap", "faint", "CENTER")
         rate.line:SetPoint("BOTTOM", 0, 14)
         rate.line:SetText("You can change it any time in History.")
         rate.close = T.IconButton(rate.body, "close", 24, function() rate:Hide() end)
         rate.close:SetPoint("TOPRIGHT", -8, -8)
     end
-    rate.key, rate.side, rate.born = key, side, GetTime()
-    rate.head:SetText("Rate " .. name)
-    rate.stars:Refresh()
+    rate.key, rate.side, rate.at, rate.born = key, side, at, GetTime()
+    rate.head:SetText("How was " .. name .. "?")
+    rate.vote:Refresh()
     rate:Show()
     rate:Raise()
     rate.turn = (rate.turn or 0) + 1

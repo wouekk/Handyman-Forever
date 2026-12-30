@@ -52,7 +52,7 @@ def glyph(name, px, width=2):
 
 ICONS = ['briefcase', 'store', 'coins', 'settings', 'x', 'check', 'user-plus', 'chevrons-up-down',
          'megaphone', 'clock', 'handshake', 'tag', 'inbox', 'arrow-left-right', 'message-circle', 'hourglass',
-         'hammer', 'wrench', 'key-round', 'scroll-text', 'gavel', 'star', 'arrow-left', 'plus', 'bug', 'pencil', 'chevron-down', 'chevron-up', 'refresh-cw', 'map-pin']
+         'hammer', 'wrench', 'key-round', 'scroll-text', 'gavel', 'star', 'arrow-left', 'plus', 'bug', 'pencil', 'chevron-down', 'chevron-up', 'refresh-cw', 'map-pin', 'thumbs-up', 'thumbs-down']
 sheet = Image.new('L', (256, 256), 0)
 for i, n in enumerate(ICONS): sheet.paste(glyph(n, 28), (i % 8 * 32 + 2, i // 8 * 32 + 2))
 save(sheet, 'icons')
@@ -131,3 +131,17 @@ yy, xx = np.mgrid[0:64, 0:64].astype(float); far = np.abs(xx - 31.5) + np.abs(yy
 k = np.where(far < 20, 1, np.clip(1 - (far - 20) / 11.5, 0, 1)) ** 1.5
 halo = Image.new('RGBA', (64, 64), (255, 255, 255, 0)); halo.putalpha(Image.fromarray((255 * k).astype('uint8')))
 sheet.paste(halo, (192, 192)); sheet.save(f'{OUT}/pins.tga')
+
+# The badges, from Marcin's pictures in art/badges: cut to the diamond, so all four are
+# the same size, and shrunk with the colour weighted by alpha, so no grey edge stays
+BADGES = {'t1_verified': 1024, 't2_trusted': 800, 't3_certified': 962, 't4_master': 782}      # half the width of the art
+os.makedirs(f'{OUT}/Badges', exist_ok=True)
+for n, half in BADGES.items():
+    im = Image.open(f'{HERE}/badges/{n}.png').convert('RGBA'); k = im.width / 2048; c = im.width / 2
+    im = im.crop([round(v) for v in (c - half * k, c - half * k, c + half * k, c + half * k)])
+    a = np.asarray(im).astype('float32'); w = a[..., 3:] / 255
+    f = lambda ch: np.asarray(Image.fromarray(ch).resize((64, 64), Image.LANCZOS))
+    al = np.clip(f(w[..., 0]), 0, 1)
+    rgb = np.stack([f(a[..., i] * w[..., 0]) for i in range(3)], -1) / np.maximum(al, 1 / 255)[..., None]
+    al[al < 0.02] = 0
+    Image.fromarray(np.clip(np.dstack([rgb, al * 255]) + .5, 0, 255).astype('uint8')).save(f'{OUT}/Badges/badge_{n}.tga')

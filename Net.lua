@@ -4,7 +4,7 @@
 --  joins, and hidden whispers. Nothing here shows up in anybody's chat.
 --    * Everything goes through one queue, under the game's limit of ten
 --      messages and then one a second. A held or throttled message is retried.
---      Answers between two players go first, offers and stars last.
+--      Answers between two players go first, offers and votes last.
 --    * The game says who sent a message, so nobody can speak for another.
 -------------------------------------------------------------------------------
 local _, ns = ...
@@ -41,12 +41,12 @@ end
 -------------------------------------------------------------------------------
 --  Sending
 -------------------------------------------------------------------------------
--- 1: an answer somebody waits for. 2: news for everybody. 3: offers, stars and
+-- 1: an answer somebody waits for. 2: news for everybody. 3: offers, votes and
 -- all that newcomers are told, which comes again anyway.
 local ANSWER, BULK = { W = 1, A = 1, Y = 1, N = 1, F = 1, K = 1 }, { O = 3, R = 3, P = 3 }
 local function rank(text, to)
     local kind = text:match("^[^~]*")
-    if to then return ANSWER[kind] or kind == "Z" and 2 or 3 end
+    if to then return ANSWER[kind] or 3 end
     return BULK[kind] or 2
 end
 
@@ -129,7 +129,7 @@ function N.Send(text, to, key)
             if q.key == key and q.to == to then q.text, q.at = text, m.at return end
         end
     end
-    if #queue >= QUEUE then           -- full: the last of the offers and stars makes room
+    if #queue >= QUEUE then           -- full: the last of the offers and votes makes room
         if m.rank == 3 or queue[#queue].rank < 3 then return end
         table.remove(queue)
     end
@@ -191,9 +191,9 @@ local function received(text, how, sender)
         end
         return
     end
-    -- off the market only one thing gets in: somebody who wants no stars. Just after
-    -- a /reload I'm on it already, though not in the channel yet.
-    if E.db.hidden[key] or not (wanted or E.P.market or text:find("^Z~")) then return end
+    -- off the market nothing gets in. Just after a /reload I'm on it already, though
+    -- not in the channel yet.
+    if E.db.hidden[key] or not (wanted or E.P.market) then return end
     -- one player can't flood the rest
     local h, now = heardFrom[key], GetTime()
     if not h or now - h.at > 10 then h = { at = now, n = 0 }; heardFrom[key] = h end

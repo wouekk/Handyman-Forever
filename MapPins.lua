@@ -150,7 +150,7 @@ local function fillCard(g)
     else
         local d, p = one.who, one.place
         card.name:SetText(named(d))
-        card.score:Set(E.Stars.Of(d.key, "s"))
+        card.score:Set((E.Badges.Of(d.key)))
         rows = services(d)
         come = p.fee and (p.fee > 0 and "Can come to you for " .. E.Money(p.fee) or "Can come to you for free") or nil
     end

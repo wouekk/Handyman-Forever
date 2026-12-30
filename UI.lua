@@ -90,8 +90,8 @@ local function customerRow(parent)
         local d = self.item.job or self.item.lead
         t:AddLine(d.name)
         if d.text ~= "" then T.TipLine(t, d.text, "text", true) end
-        local avg, n = E.Stars.Of(d.key, "b")
-        if avg then T.TipLine(t, ("As a customer: %.1f stars (%d)"):format(avg, n), "dim") end
+        local votes = E.Badges.Votes(E.Votes.Of(d.key, "b"))
+        if votes then T.TipLine(t, "As a customer: " .. votes, "dim") end
         if self.item.lead then
             T.TipLine(t, "Right-click: never show this player again.", "faint")
         end
@@ -316,6 +316,19 @@ local function buildLog(page)
     log.jobs:SetPoint("TOPLEFT", 19, -64)
     log.all = T.Text(top, "sub", "faint")
     log.all:SetPoint("BOTTOMLEFT", 19, 18)
+    -- my badge, or a pale one to work for
+    log.badge = CreateFrame("Frame", nil, top)
+    log.badge:SetSize(52, 52)
+    log.badge:SetPoint("TOPRIGHT", -276, -16)
+    log.badge.art = log.badge:CreateTexture(nil, "ARTWORK")
+    log.badge.art:SetAllPoints()
+    log.badge.name = T.Text(log.badge, "cap", "dim", "CENTER")
+    log.badge.name:SetPoint("TOP", 0, -56)
+    log.badge:EnableMouse(true)
+    T.Tip(log.badge, function(_, t)
+        t:AddLine("Your badge")
+        E.Badges.Tip(t, E.MyKey())
+    end)
     for i = 1, 7 do
         local b = CreateFrame("Frame", nil, top)
         b:SetSize(28, BAR_H + 34)
@@ -338,7 +351,7 @@ local function buildLog(page)
     h:SetText("Finished jobs")
     local hint = T.Text(page, "sub", "faint", "RIGHT")
     hint:SetPoint("TOPRIGHT", -2, -160)
-    hint:SetText("Stars are for Handyman users you traded with")
+    hint:SetText("One vote a day for each Handyman user you traded with")
     log.list = T.List(page, 46, function(parent)
         local r = CreateFrame("Frame", nil, parent)
         r.inset = 52
@@ -350,8 +363,8 @@ local function buildLog(page)
         r.who = T.Text(r, "cap", "faint")
         r.who:SetPoint("TOPLEFT", 52, -25)
         r.who:SetWidth(240)
-        r.stars = T.Stars(r, 18, function() return r.key and E.Stars.Mine(r.key, r.side) or 0 end, function(n)
-            E.Stars.Give(r.key, r.side, n)
+        r.vote = T.Vote(r, 26, function() return r.key and E.Votes.Mine(r.key, r.side, r.at) or 0 end, function(v)
+            E.Votes.Give(r.key, r.side, v, r.at)
         end)
         r.paid = T.Text(r, "strong", "gold", "RIGHT")
         r.paid:SetPoint("RIGHT", -16, 0)
@@ -371,13 +384,13 @@ local function buildLog(page)
         r.who:SetText((hired and "By " or "For ") .. h2.who .. (other and ", on " .. other:match("^%S+") or "") .. ", " .. date("%d %b %H:%M", h2.at))
         r.full, r.on = r.who:GetText(), other
         r.paid:SetText(h2.paid <= 0 and T.Code("faint") .. "no gold|r" or hired and (T.Code("dim") .. "-" .. E.Money(h2.paid) .. "|r") or E.Money(h2.paid))
-        -- a long sum moves the stars, and the words end before them
+        -- a long sum moves the thumbs, and the words end before them
         local right = math.max(112, 28 + r.paid:GetStringWidth())
-        r.stars:SetPoint("RIGHT", -right, 0)
-        r.what:SetWidth(math.min(240, INNER - 2 - 52 - right - 108)); r.who:SetWidth(r.what:GetWidth())
-        r.key, r.side = h2.key, hired and "s" or "b"
-        r.stars:SetShown((h2.by == nil or h2.by == E.MyKey()) and E.Stars.May(r.key, r.side))
-        r.stars:Refresh()
+        r.vote:SetPoint("RIGHT", -right, 0)
+        r.what:SetWidth(math.min(240, INNER - 2 - 52 - right - 72)); r.who:SetWidth(r.what:GetWidth())
+        r.key, r.side, r.at = h2.key, hired and "s" or "b", h2.at
+        r.vote:SetShown((h2.by == nil or h2.by == E.MyKey()) and E.Votes.May(r.key, r.side, r.at))
+        r.vote:Refresh()
     end, function(h2) return h2 end)
     log.list:SetPoint("TOPLEFT", 0, -186)
     log.list:SetPoint("BOTTOMRIGHT", 0, 0)
@@ -394,6 +407,11 @@ local function refreshLog()
     log.today:SetText(t.today > 0 and E.Money(t.today) or "0g")
     log.jobs:SetText("Today, from " .. jobs(t.todayJobs))
     log.all:SetText(("All time %s from %s"):format(E.Money(t.all), jobs(t.jobs)))
+    local tier = E.Badges.Of(E.MyKey())
+    T.SetBadge(log.badge.art, tier or 1)
+    log.badge.art:SetDesaturated(tier == nil)
+    log.badge.art:SetAlpha(tier and 1 or 0.35)
+    log.badge.name:SetText(tier and E.Badges.TIERS[tier].name or "No badge yet")
     for _, d in ipairs(week) do best = math.max(best, d.paid) end
     for i, b in ipairs(log.bars) do
         local d = week[i]
@@ -522,13 +540,12 @@ local function buildSettings(page)
     end
 
     group("Live market")
-    switch("Join the live market", "Shares your name, class, zone, offers, requests, bids, stars and place with its users.", "market", function(v) E.Fire("SWITCH_MARKET", v) end)
+    switch("Join the live market", "Shares your name, class, zone, offers, requests, bids, trade and vote counts and place with its users.", "market", function(v) E.Fire("SWITCH_MARKET", v) end)
     switch("Pop up new requests and lower bids", "Requests you can do, and players who bid under you.", "jobPopups")
     switch("Show my zone", nil, "zone", function() E.Fire("PLACE") end)
     switch("Show me on the map", "Where you are, or your meeting point, only while you are open for work.", "onMap", function() E.Fire("PLACE") end)
     switch("Show others on the world map", "Players who offer something. A click opens their offers.", "mapPins", function() E.Fire("OPTIONS_CHANGED") end)
     switch("Show others on the minimap", nil, "miniPins", function() E.Fire("OPTIONS_CHANGED") end)
-    switch("Let others rate me", "When off, other Handyman users drop your stars and can't give new ones.", "rated", function() E.Fire("SWITCH_RATED") end)
     switch("Whisper window", "Comes back by itself when a customer writes to you again.", "talk")
     switch("Job in the whisper window", "While that window is open, it has the customer's job and its buttons.", "dock", E.Talk.Refit)
 
@@ -615,7 +632,7 @@ local DEF = {
     { "market", "Market", "bids", "", E.MarketPage.Build, E.MarketPage.Refresh },
     { "offer", "Post offer", "work", "Tell chat what you offer, and see your customers below.", buildWork, refreshWork },
     { "services", "My services", "shop", "Switch on what you offer. No price means tips.", E.ServicesPage.Build, E.ServicesPage.Refresh },
-    { "log", "History", "coins", "Your gold, your jobs, and the stars you gave.", buildLog, refreshLog },
+    { "log", "History", "coins", "Your gold, your badge, and your finished jobs.", buildLog, refreshLog },
     { "settings", "Settings", "gear", "Changes are saved right away.", buildSettings, refreshSettings },
 }
 
@@ -826,7 +843,7 @@ function UI.Tick()
     if current == "offer" then refreshHero() elseif current == "market" then E.MarketPage.Tick() end
 end
 
-for _, msg in ipairs({ "JOBS", "LEAD", "OPEN", "SERVICES", "MARKET", "STARS" }) do
+for _, msg in ipairs({ "JOBS", "LEAD", "OPEN", "SERVICES", "MARKET", "VOTES" }) do
     E.On(msg, UI.Heard)
 end
 E.On("LOOKS_CHANGED", UI.Refresh)

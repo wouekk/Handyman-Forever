@@ -27,7 +27,7 @@ local function forget()
     for _, list in ipairs({ db.ratings, c.given }) do
         for k in pairs(list) do if k:find("^[sb]:demo ") then list[k] = nil end end
     end
-    for _, list in ipairs({ db.users, db.noStars, db.hidden, c.bids }) do
+    for _, list in ipairs({ db.users, db.hidden, c.bids }) do
         for k in pairs(list) do if k:find("^demo ") then list[k] = nil end end
     end
     for k, row in pairs(c.leads or {}) do if type(row) == "table" and row.demo then c.leads[k] = nil end end
@@ -48,28 +48,28 @@ local function clear()
     E.Fire("LEAD"); E.Fire("JOBS"); E.Fire("OPEN"); E.Fire("PLACES")
 end
 
--- Made-up stars, only on made-up players
-local function stars(key, side, ...)
-    local list = {}
-    for i, n in ipairs({ ... }) do list["demo " .. i] = { n, time() } end
-    E.db.ratings[side .. ":" .. key] = list
+-- Made-up votes, only on made-up customers
+local function votes(key, up, down)
+    local list, day = {}, math.floor(time() / 86400)
+    for i = 1, up + down do list["demo " .. i] = { [day] = { i <= up and 5 or 1, time() } } end
+    E.db.ratings["b:" .. key] = list
     E.db.users[key] = time()
 end
 
 local function market(code, recipe)
     local M = E.Market
-    local function offer(name, class, place, list, ...)
+    local function offer(name, class, place, list, record)
         local d = person(name, class, place.map)
         d.place = place
         d.list, d.till, d.several = list, GetTime() + 3600, true
         M.offers[d.key] = d
-        stars(d.key, "s", ...)
+        d.record = E.Badges.Read(record)
     end
-    offer("Demo Alden", "PRIEST", { map = 1453, x = 0.49, y = 0.86, label = "Mage Quarter", fee = 5000 }, { en = { price = 12000, rank = 300, items = { [20034] = 22000, [23804] = 18000, [20025] = 15000, [1248661] = 12000 } } }, 5, 5, 4, 5, 5, 5)
-    offer("Demo Brisa", "MAGE", { map = 1453, x = 0.62, y = 0.71, label = "Trade District", point = true }, { en = { price = 14500, rank = 295, items = { [20034] = 24500, [20025] = 14500, [20023] = 9000 } }, po = { price = 5000, rank = 0, items = { [11416] = 5000, [11419] = 6000 } } }, 4, 3, 5)
-    offer("Demo Corvin", "ROGUE", { map = 1455, x = 0.25, y = 0.72, label = "The Commons" }, { lo = { price = 1500, rank = 300, items = { [0] = 1500 } } }, 5, 5)
+    offer("Demo Alden", "PRIEST", { map = 1453, x = 0.49, y = 0.86, label = "Mage Quarter", fee = 5000 }, { en = { price = 12000, rank = 300, items = { [20034] = 22000, [23804] = 18000, [20025] = 15000, [1248661] = 12000 } } }, "172,81,63,2")
+    offer("Demo Brisa", "MAGE", { map = 1453, x = 0.62, y = 0.71, label = "Trade District", point = true }, { en = { price = 14500, rank = 295, items = { [20034] = 24500, [20025] = 14500, [20023] = 9000 } }, po = { price = 5000, rank = 0, items = { [11416] = 5000, [11419] = 6000 } } }, "26,17,12,1")
+    offer("Demo Corvin", "ROGUE", { map = 1455, x = 0.25, y = 0.72, label = "The Commons" }, { lo = { price = 1500, rank = 300, items = { [0] = 1500 } } }, "61,38,29,1")
     offer("Demo Gwen", "MAGE", { map = 1453, x = 0.51, y = 0.75, label = "Valley of Heroes", point = true, fee = 2500 },
-        { fw = { price = 3500, rank = 0, items = { [10140] = 3500, [28612] = 3334 }, packs = { [10140] = { 2, 7000 }, [28612] = { 3, 10000 } } } }, 5, 4)
+        { fw = { price = 3500, rank = 0, items = { [10140] = 3500, [28612] = 3334 }, packs = { [10140] = { 2, 7000 }, [28612] = { 3, 10000 } } } }, "8,6,4,0")
     offer("Demo Dagna", "WARRIOR", { map = 1455, x = 0.5, y = 0.45, label = "The Great Forge" }, { bs = { price = 20000, rank = 300, items = { [0] = 20000 } } })
     local function job(name, class, c, id, text, price, ...)
         local j = person(name, class, 1453)
@@ -80,7 +80,7 @@ local function market(code, recipe)
             j.bids[p.key] = p
         end
         M.jobs[j.key] = j
-        stars(j.key, "b", 5, 4, 5)
+        votes(j.key, 5, 1)
     end
     job("Demo Elric", "PALADIN", code, recipe, "I have the mats", 25000, { "Demo Alden", "PRIEST", 22000 }, { "Demo Brisa", "MAGE", 19500 })
     job("Demo Fenna", "HUNTER", "lo", 0, "Three lockboxes", 0)

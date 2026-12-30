@@ -61,7 +61,7 @@ local STYLE = {
 local ICON = {}
 for i, n in ipairs({ "work", "shop", "coins", "gear", "close", "check", "addplayer", "choose",
     "shout", "clock", "deal", "tag", "inbox", "swap", "whisper", "wait", "hammer", "wrench", "key", "scroll",
-    "bids", "star", "back", "plus", "bug", "pencil", "down", "up", "refresh", "pin" }) do
+    "bids", "star", "back", "plus", "bug", "pencil", "down", "up", "refresh", "pin", "thumbup", "thumbdown" }) do
     ICON[n] = { ((i - 1) % 8) / 8, floor((i - 1) / 8) / 8 }
 end
 
@@ -71,7 +71,7 @@ local TONES = {
     side = { BLACK_TONE, 0.25, 0.62 }, card = { WHITE_TONE, 0.04, 0.92 }, raised = { WHITE_TONE, 0.10, 1 },
     well = { BLACK_TONE, 0.40, 0.85 }, line = { WHITE_TONE, 0.10, 0.34 },
 }
--- Signs in one of those colours (an empty star, a big sign on an empty page) are
+-- Signs in one of those colours (a big sign on an empty page) are
 -- no surface: they stay strong enough to see
 local SIGN = { raised = { WHITE_TONE, 0.22, 1 }, line = { WHITE_TONE, 0.45, 1 } }
 
@@ -1020,51 +1020,70 @@ function T.List(parent, rowHeight, make, fill, idOf)
     return list
 end
 
--- Five stars to press. Pressing the one that is set takes the rating back.
-function T.Stars(parent, size, getter, setter)
+-- A thumb up and a thumb down. Pressing the one that is set takes the vote back.
+-- getter() is 1, -1 or 0
+function T.Vote(parent, size, getter, setter)
     local f = CreateFrame("Frame", nil, parent)
-    f:SetSize(size * 5 + 8, size)
-    f.stars = {}
-    local function paint(n, sure)
-        for i, b in ipairs(f.stars) do
-            if i <= n then
-                local r, g, bb = T.GetAccent()
-                b.glyph:SetVertexColor(r, g, bb, sure and 1 or 0.7)
+    f:SetSize(size * 2 + 6, size)
+    f.thumbs = {}
+    for i, v in ipairs({ 1, -1 }) do
+        local b = CreateFrame("Button", nil, f)
+        b:SetSize(size, size)
+        b:SetPoint("LEFT", (i - 1) * (size + 6), 0)
+        b.back = round(b, "raised", 1, 0)
+        b.glyph = T.Glyph(b, v > 0 and "thumbup" or "thumbdown", floor(size * 0.62), "faint")
+        b.glyph:SetPoint("CENTER")
+        wire(b, "OnClick", function() click(); setter(getter() == v and 0 or v); f:Refresh() end)
+        b:SetScript("OnEnter", function() if getter() ~= v then T.Color(b.glyph, "text") end end)
+        b:SetScript("OnLeave", function() f:Refresh() end)
+        T.Tip(b, function(_, t)
+            T.TipLine(t, getter() == v and "Take this vote back" or v > 0 and "Thumbs up" or "Thumbs down")
+        end)
+        f.thumbs[i] = b
+    end
+    function f:Refresh()
+        local now = getter()
+        for i, v in ipairs({ 1, -1 }) do
+            local b = f.thumbs[i]
+            b.back:SetAlpha(now == v and 1 or 0)
+            if now ~= v then T.Color(b.glyph, "faint")
+            elseif v < 0 then T.Color(b.glyph, "red")
             else
-                T.Color(b.glyph, "raised")
+                local r, g, bb = T.GetAccent()
+                b.glyph:SetVertexColor(r, g, bb, 1)
             end
         end
     end
-    for i = 1, 5 do
-        local b = CreateFrame("Button", nil, f)
-        b:SetSize(size + 2, size)
-        b:SetPoint("LEFT", (i - 1) * (size + 2), 0)
-        b.glyph = T.Glyph(b, "star", size - 2, "raised")
-        b.glyph:SetPoint("CENTER")
-        wire(b, "OnClick", function() click(); setter(getter() == i and 0 or i); f:Refresh() end)
-        b:SetScript("OnEnter", function() paint(i) end)
-        b:SetScript("OnLeave", function() f:Refresh() end)
-        T.Tip(b, function(_, t)
-            T.TipLine(t, getter() == i and "Take this rating back" or i == 1 and "1 star" or i .. " stars")
-        end)
-        f.stars[i] = b
-    end
-    function f:Refresh() paint(getter(), true) end
     T.OnAccent(function() f:Refresh() end)
     return f
 end
 
--- One star with "4.8 (12)" behind it, right of a piece of text
+-- The picture of a badge, in its own colours (Badges.lua)
+function T.SetBadge(texture, tier)
+    texture:SetTexture(MEDIA .. "Badges\\" .. E.Badges.TIERS[tier].file)
+end
+
+-- Right of a piece of text: the badge of somebody who does services, or for a
+-- customer a thumb with "92% (12)" behind it
 function T.Score(parent, after)
-    local s = { glyph = T.Glyph(parent, "star", 12, "dim"), text = T.Text(parent, "cap", "dim") }
+    local s = { art = parent:CreateTexture(nil, "ARTWORK"), glyph = T.Glyph(parent, "thumbup", 12, "dim"), text = T.Text(parent, "cap", "dim") }
+    s.art:SetSize(22, 22)
+    s.art:SetPoint("LEFT", after, "RIGHT", 5, 0)
     s.glyph:SetPoint("LEFT", after, "RIGHT", 7, 0)
     s.text:SetPoint("LEFT", s.glyph, "RIGHT", 3, 0)
-    T.OnAccent(function(r, g, b) s.glyph:SetVertexColor(r, g, b, 1) end)
-    function s:Set(avg, n)
-        self.glyph:SetShown(avg ~= nil)
-        self.text:SetText(avg and ("%.1f (%d)"):format(avg, n) or "")
+    function s:Set(tier)
+        if tier then T.SetBadge(self.art, tier) end
+        self.art:SetShown(tier ~= nil)
+        self.glyph:Hide()
+        self.text:SetText("")
     end
-    function s:Width() return self.glyph:IsShown() and 22 + self.text:GetStringWidth() or 0 end
+    function s:Votes(up, down)
+        self.art:Hide()
+        self.glyph:SetShown(up + down > 0)
+        self.text:SetText(up + down > 0 and ("%d%% (%d)"):format(floor(100 * up / (up + down)), up + down) or "")
+    end
+    function s:Width() return self.art:IsShown() and 27 or self.glyph:IsShown() and 22 + self.text:GetStringWidth() or 0 end
+    s:Set(nil)
     return s
 end
 

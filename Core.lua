@@ -394,7 +394,6 @@ local DEFAULTS = {
     popups = true,
     autoInvite = false,       -- invite new customers without a click (J.AutoInvite): everybody chooses that for themselves
     market = false,           -- join the live market: everybody chooses that for themselves
-    rated = true,             -- others may give me stars
     jobPopups = true,         -- pop up posted jobs I can do, and lower bids than mine
     dock = true,              -- the job card sits in the whisper window while that is open
     talk = true,              -- the whisper window comes back when a customer writes
@@ -439,7 +438,6 @@ local function dated(db)
         for k, v in pairs(list) do if type(v) ~= "number" then list[k] = v and now or nil end end
     end
     date(sub(db, "hidden"))
-    date(sub(db, "noStars"))
     for code, list in pairs(sub(db, "seen")) do
         if type(list) == "table" then date(list) else db.seen[code] = nil end
     end
@@ -447,7 +445,7 @@ end
 
 -- What older versions saved, brought up to date once, one step per version of
 -- the saved data. A step must take data of any age and with parts missing.
-local VERSION = 3
+local VERSION = 4
 local STEPS = {
     -- everything up to 0.15.1, which counted as version 2 without steps
     [3] = function(db)
@@ -478,6 +476,12 @@ local STEPS = {
             end
         end
     end,
+    -- stars gave way to votes (Votes.lua), and nobody opts out any more
+    [4] = function(db)
+        db.noStars = nil
+        sub(db, "profile").rated = nil
+        for _, c in pairs(sub(db, "chars")) do if type(c) == "table" then c.wasOut = nil end end
+    end,
 }
 
 function E.InitDB()
@@ -488,7 +492,7 @@ function E.InitDB()
     end
     run("saved data", dated, HandymanDB)
     local db = merge(HandymanDB, {
-        version = VERSION, profile = DEFAULTS, chars = {}, history = {}, hidden = {}, noStars = {}, users = {}, ratings = {}, seen = {},
+        version = VERSION, profile = DEFAULTS, chars = {}, history = {}, hidden = {}, users = {}, ratings = {}, seen = {}, prices = {},
         ignored = {},         -- { { text, at } }: chat lines that are no customers, without who wrote them (ChatReader.lua)
     })
     for i = #db.ignored, 1, -1 do
@@ -508,7 +512,7 @@ function E.InitDB()
         adSkip = {},          -- [service code] = true: not in the advert
         orders = {},          -- services I asked others for
         bids = {},            -- [customer key] = my bid on their job
-        given = {},           -- ["s:key" or "b:key"] = { stars, at }: ratings I gave
+        given = {},           -- ["s:key" or "b:key"] = { [day] = { stars, at } }: votes I gave
         meet = { come = false, fee = 0 },      -- where I meet customers (Places.lua)
     })
     E.char = db.chars[key]

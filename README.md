@@ -36,7 +36,7 @@ Works with every player on your realm through normal chat and whispers — no on
 ## If you buy
 
 * **See who is in your city.** One click shows only the players near you.
-* **Compare offers.** See who offers what, for how much, in which zone, and with how many stars.
+* **Compare offers.** See who offers what, for how much, in which zone, and which badge they earned.
 * **Request a service.** Say what you need and the most you'll pay. Players bid lower, and you pick one.
 * **Search a recipe** to find the players who can make it.
 * **Find them on the map.** Players on the live market show as pins on the world map and the minimap, with an icon for their service. OpenMap works too.
@@ -50,14 +50,16 @@ Works with every player on your realm through normal chat and whispers — no on
 
 ## The live market
 
-The live market connects Handyman users with each other. It is **off until you join it**. When you join, other Handyman users can see your name, class, zone, offers, requests, bids, and stars. While you are open for work, they also see where you are, or the meeting point you chose, on their map. You can hide your place, hide your zone, or leave at any time in Settings.
+The live market connects Handyman users with each other. It is **off until you join it**. When you join, other Handyman users can see your name, class, zone, offers, requests, bids, and how many trades and votes you have. While you are open for work, they also see where you are, or the meeting point you chose, on their map. You can hide your place, hide your zone, or leave at any time in Settings.
 
 Without it, Handyman still works with everyone through normal chat and whispers.
 
 ## You stay in control
 
 * Nothing is whispered or posted in visible chat without your click or command.
-* Stars can only be given after a completed trade between two Handyman users. There are no comments, and you can opt out of being rated.
+* Votes are a thumb up or down after a completed trade between two Handyman users, one a day for the same player, with no comments. Together with trades and different customers they earn a badge: Verified, Trusted, Certified, or Master Artisan.
+* Badges are based on player votes and on numbers each player's own addon counts. Handyman has no server that could check them, so take a badge as a recommendation, not as proof.
+* Prices are up to the players, with one exception: conjured food and water cost at least 1g for 3 stacks on the live market. A price far below what others asked in the last seven days is marked "unusually low", but it is never blocked.
 * Payment is in-game gold through the normal trade window.
 
 ## Services

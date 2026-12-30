@@ -8,7 +8,7 @@
 --  too, marked as seen in chat.
 --
 --  Everybody:  ? who is there   O my offers   C closed   Q my job   X job over
---              B my bid (0 = taken back)      R stars, Z no stars for me (Stars.lua)
+--              B my bid (0 = taken back)      R votes (Votes.lua)
 --  Whispered:  A I want your service   W you won my job   Y on my way
 --              N sorry, no   F finished   K the customer cancelled (0.16.0)
 --  Since 0.16.0 Y, N, F and K end with the service, as one player can do two
@@ -20,6 +20,7 @@
 --  note, for older versions. Nothing under the lowest price of a stack is shown,
 --  bid or asked (S.Low, S.High). Since 0.19.0 O ends with how it is sold, as
 --  id-stacks-price: 3 stacks for 1g. The price in the list stays the one of a stack.
+--  Since 0.28.0 the first part of an O ends with my trades and votes (Badges.lua).
 --  L: the owner only logs out and comes back with the same request, so bids stay.
 --  Older versions don't know it and keep the request until they miss its repeats.
 --
@@ -104,7 +105,7 @@ local toldFull = {}
 local function offerTexts()
     local out = {}
     if not E.char.open or E.Test.on then return out end      -- trying things out stays private
-    local list, set = S.Offered(), ""
+    local list, set, record = S.Offered(), "", E.Badges.Pack()
     for _, s in ipairs(list) do set = set .. s.code end
     for _, s in ipairs(list) do
         local base, things = E.char.offer[s.code].price or 0, S.OnList(s.code)
@@ -121,7 +122,7 @@ local function offerTexts()
                 local many, price = S.Bundle(s.code, it.id)
                 pack = pack36(it.id) .. "-" .. pack36(many) .. "-" .. pack36(price) .. "."
             end
-            if #head(#parts) + #parts[#parts] + #v + #packs[#parts] + #pack + 5 > N.MAX then
+            if #head(#parts) + #parts[#parts] + #v + #packs[#parts] + #pack + 5 + (#parts == 1 and record and #record + 1 or 0) > N.MAX then
                 if #parts == MAX_PARTS then break end
                 parts[#parts + 1], packs[#packs + 1] = "", ""
             end
@@ -134,7 +135,7 @@ local function offerTexts()
         end
         for i, text in ipairs(parts) do
             out[#out + 1] = { key = "O" .. s.code .. i, code = s.code, set = set, body = base .. "/" .. (S.mine[s.code].rank or 0) .. "/" .. text .. packs[i],
-                text = head(i) .. text .. "~2~" .. #parts .. (packs[i] ~= "" and "~" .. packs[i] or "") }
+                text = head(i) .. text .. "~2~" .. #parts .. ((packs[i] ~= "" or i == 1 and record) and "~" .. packs[i] or "") .. (i == 1 and record and "~" .. record or "") }
         end
     end
     return out
@@ -197,7 +198,7 @@ local function bidText(owner, b) return N.Pack("B", owner, b.id, b.price, myClas
 
 -- Everything of mine that stands, for everybody or for one newcomer
 local function tell(to)
-    local j, r = jobText(), E.Stars.Message()
+    local j, r = jobText(), E.Votes.Message()
     sendOffers(offerTexts(), to)
     E.Places.Tell(to)
     if j then N.Send(j, to, "Q") end
@@ -205,8 +206,6 @@ local function tell(to)
         if M.jobs[owner] and M.jobs[owner].id == b.id then N.Send(bidText(owner, b), to, "B" .. owner) end
     end
     if r then N.Send(r, to, "R") end
-    local z = E.Stars.Choice()
-    if z then N.Send(z, to, "Z") end
 end
 
 -- After a change of mine: tell everybody once I'm done changing. A service with
@@ -358,6 +357,7 @@ N.On("O", function(from, f)
         end
         if id and p and n < 100 then
             if o.items[id] ~= p then
+                E.Prices.Heard(code, id, p, from.key)
                 -- a new thing changes the list, a new price only that thing
                 if not o.items[id] and o.things then o.things = nil end
                 o.items[id], new = p, true
@@ -379,6 +379,11 @@ N.On("O", function(from, f)
     if d.class ~= cls or d.map ~= map or d.several ~= (f[11] == "2") then new = true end
     d.addr, d.class, d.map, d.till = from.addr, cls, map, GetTime() + gap * 2.5
     d.several = f[11] == "2"
+    if part == 1 then
+        local r, was = E.Badges.Read(f[14]), d.record
+        d.record = r
+        if (r and table.concat({ r.trades, r.buyers, r.up, r.down }, ",")) ~= (was and table.concat({ was.trades, was.buyers, was.up, was.down }, ",")) then new = true end
+    end
     if next(d.list) then M.offers[from.key] = d elseif M.offers[from.key] then M.offers[from.key] = nil; new = true end
     if new then changed(true) end
 end)
@@ -416,7 +421,8 @@ function M.Who(key)
     return M.offers[key]
 end
 
--- The lowest price others ask for each thing: [code .. id] = copper
+-- The lowest price others ask for each thing: [code .. id] = copper. An unusually low
+-- one doesn't count, or a single bait price would pull everybody down with it.
 local function cheapest()
     if low then return low end
     low, lowOf = {}, (lowOf or 0) + 1
@@ -424,7 +430,7 @@ local function cheapest()
         for c, o in pairs(d.list) do
             for id, p in pairs(o.items) do
                 local k = c .. id
-                if p > 0 and (not low[k] or p < low[k]) then low[k] = p end
+                if p > 0 and (not low[k] or p < low[k]) and not E.Prices.Unusual(c, id, p) then low[k] = p end
             end
         end
     end
@@ -438,7 +444,7 @@ function M.Sellers(code, id)
         local p = d.list[code] and d.list[code].items[id]
         if p then
             n = n + 1
-            if p > 0 and (not min or p < min) then min = p end
+            if p > 0 and (not min or p < min) and not E.Prices.Unusual(code, id, p) then min = p end
         end
     end
     return n, min
@@ -469,7 +475,7 @@ local function placesOf(code, ids)
     return p
 end
 
--- What one player has on offer: { who, code, id, price, best, rival }. Others' are
+-- What one player has on offer: { who, code, id, price, best, rival, odd = unusually low }. Others' are
 -- kept with the offer until a thing comes or goes.
 function M.Things(d, code, prices)
     prices = prices or cheapest()
@@ -494,7 +500,8 @@ function M.Things(d, code, prices)
         local p, others = o.items[t.recipe], prices[code .. t.recipe]
         local pack = o.packs and o.packs[t.recipe]
         t.n, t.sum = pack and pack[1], pack and pack[2]              -- so many stacks for so much
-        t.price, t.best = p, p > 0 and (not others or p <= others)
+        t.odd = E.Prices.Unusual(code, t.recipe, p)
+        t.price, t.best = p, p > 0 and not t.odd and (not others or p <= others)
         t.rival = d.me and p > 0 and others and others <= p and others or nil
     end
     o.lowOf = prices == low and lowOf or nil
@@ -525,11 +532,40 @@ local function matching(things, tokens, fits)
     return out
 end
 
+-- Players who are equal in all else stand in an order that is different in every
+-- session, so nobody is always first because of their name
+local seed, lots = math.random(1, 1e6), {}
+local function lot(key)
+    local n = lots[key]
+    if not n then
+        n = seed
+        for i = 1, #key do n = (n * 31 + key:byte(i)) % 1000003 end
+        lots[key] = n
+    end
+    return n
+end
+
+-- What a player asks compared with the usual prices, over all things that fit: 1 is
+-- usual, 0.8 is a fifth less. One thing can't pull it further than the limits here.
+local function level(hits)
+    local sum, n = 0, 0
+    for _, t in ipairs(hits) do
+        if t.price > 0 and not t.odd then
+            local usual = E.Prices.Usual(t.code, t.recipe, E.Prices.SOME)
+            sum, n = sum + (usual and math.max(0.5, math.min(3, t.price / usual)) or 1), n + 1
+        end
+    end
+    return n > 0 and math.floor(100 * sum / n + 0.5) or 100
+end
+
 -- The offers board, one entry per player:
--- { who, me, stars, votes, hits = things that fit, parts = { { code, n } }, all = how many things
---   they have in total, price, mixed, under }, or { who, chat = row } for a seller seen in chat.
+-- { who, me, tier, hits = things that fit, parts = { { code, n } }, all = how many things
+--   they have in total, price, mixed, under, odd }, or { who, chat = row } for a seller seen in chat.
 -- A chat row is { who, code, chat = when, text, price = 0, rank = 0 }.
--- Me first on the whole board, otherwise the cheapest first, tips after, chat last.
+-- The order: one thing is looked for, then its price counts. A service or a search with
+-- several things goes by the prices of all of them (level). The whole board has no price to
+-- compare: me, then who is in my zone, then badges. What is unusually low comes after the other prices,
+-- then tips, and sellers from chat last.
 -- near: only who is in this zone, or meets there. only: { [key] = true }, just these.
 function M.ByPlayer(code, tokens, near, only)
     local list, prices, fits = {}, cheapest(), {}
@@ -545,11 +581,12 @@ function M.ByPlayer(code, tokens, near, only)
                 if #things > 0 then
                     g = g or { who = d, me = d.me, hits = {}, parts = {}, all = 0, under = 0, price = 0 }
                     g.parts[#g.parts + 1] = { code = c, n = #things }
-                    local hits, first = g.hits, g.price
+                    local hits = g.hits
                     for _, t in ipairs(things) do
                         local p = t.price
-                        if hits[1] and p ~= first then g.mixed = true elseif not hits[1] then first = p end
-                        if p > 0 and (g.price == 0 or p < g.price) then g.price, g.low = p, t end
+                        if hits[1] and p ~= hits[1].price then g.mixed = true end
+                        -- the price on the row is an unusually low one only when they have no other
+                        if p > 0 and (not g.low or g.low.odd and not t.odd or p < g.price and g.low.odd == t.odd) then g.price, g.low = p, t end
                         if t.rival then g.under = g.under + 1 end
                         hits[#hits + 1] = t
                     end
@@ -558,7 +595,8 @@ function M.ByPlayer(code, tokens, near, only)
         end
         if not g then return end
         for _, o in pairs(d.list) do for _ in pairs(o.items) do g.all = g.all + 1 end end
-        g.stars, g.votes = E.Stars.Of(d.key, "s")
+        g.tier = E.Badges.Of(d.key)
+        g.odd = g.low and g.low.odd or false
         list[#list + 1] = g
     end
     if E.char.open then player(myself()) end
@@ -569,24 +607,36 @@ function M.ByPlayer(code, tokens, near, only)
             local g = seen[c.key]
             if not g then
                 g = { who = c, hits = {}, parts = {}, all = 0, under = 0, price = 0 }
-                g.stars, g.votes = E.Stars.Of(c.key, "s")
                 seen[c.key] = g
                 list[#list + 1] = g
             end
             if not g.chat or c.at > g.chat.chat then
                 g.who = c
-                g.chat = { who = c, code = c.code, price = 0, rank = 0, chat = c.at, text = c.text, id = c.key .. c.code, stars = g.stars, votes = g.votes }
+                g.chat = { who = c, code = c.code, price = 0, rank = 0, chat = c.at, text = c.text, id = c.key .. c.code }
             end
         end
     end
     local whole = code == "" and not search
-    local function rank(g) return whole and g.me and -1 or g.chat and 2 or g.price == 0 and 1 or 0 end
+    local zone = whole and E.Places.MyZone()
+    local one = true
+    local first
+    for _, g in ipairs(list) do
+        local t = g.hits[1]
+        if t then
+            first = first or t.code .. t.recipe
+            one = one and #g.hits == 1 and t.code .. t.recipe == first
+        end
+    end
+    for _, g in ipairs(list) do
+        g.rank = g.chat and 3 or whole and (g.me and -1 or 0) or g.price == 0 and 2 or g.odd and 1 or 0
+        g.by = g.chat and -g.chat.chat or whole and (zone and E.Places.IsNear(g.who, zone) and 0 or 1) or one and g.price or level(g.hits)
+    end
     table.sort(list, function(a, b)
-        local x, y = rank(a), rank(b)
+        if a.rank ~= b.rank then return a.rank < b.rank end
+        if a.by ~= b.by then return a.by < b.by end
+        if (a.tier or 0) ~= (b.tier or 0) then return (a.tier or 0) > (b.tier or 0) end
+        local x, y = lot(a.who.key), lot(b.who.key)
         if x ~= y then return x < y end
-        if a.price ~= b.price then return a.price < b.price end
-        if a.chat and a.chat.chat ~= b.chat.chat then return a.chat.chat > b.chat.chat end
-        if (a.stars or 0) ~= (b.stars or 0) then return (a.stars or 0) > (b.stars or 0) end
         return a.who.key < b.who.key
     end)
     return list

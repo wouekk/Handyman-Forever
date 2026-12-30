@@ -1,5 +1,15 @@
 # Handyman changelog
 
+## 0.28.0 - 2026-12-30
+Badges instead of stars, and a fairer market.
+
+- Four Certified Handyman badges for players who do services: Verified, Trusted, Certified and Master Artisan. They come from your trades, how many different customers you had, and their votes. The tooltip shows the numbers behind a badge, and History shows your own badge and what the next one takes.
+- Stars are gone. After a trade you give a thumb up or down, one a day for the same player. You can change it or take it back in History. Earlier ratings count too: 4 and 5 stars as a thumb up, 1 and 2 as a thumb down.
+- The setting to opt out of ratings is gone. On the live market, other Handyman users see how many trades, customers and votes you have.
+- An offer far below what others asked in the last seven days is marked "unusually low" and doesn't get a top spot. It isn't blocked, and Go lower no longer follows it.
+- One very cheap item no longer lifts a player's whole list to the top. With a service picked, all of a player's prices for it count. With no service picked, players in your zone come first, then badges.
+- Buyers now see the lowest price for food and water, 1g for 3 stacks, on the offer, when asking and when requesting.
+
 ## 0.27.0 - 2026-12-30
 - New switch in Settings, under Finding customers: Invite new customers by itself. When Handyman finds a customer in chat or by whisper while you are open, it invites them to your group at once. It starts off.
 - Each request gets one invite, and the same player at most one in ten minutes. Nobody is invited while you are in combat, in an instance, in a raid or away, when your party is full, or when somebody else leads it.

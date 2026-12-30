@@ -21,7 +21,7 @@ local fit                                              -- the next refresh gives
 local ui = {}
 
 -- Nobody is on the market without choosing it
-local SHARED = "Join to see what other Handyman users offer and need. They see your name, class, zone, offers, requests, bids and stars, and where you are while you are open for work. Leave any time in Settings."
+local SHARED = "Join to see what other Handyman users offer and need. They see your name, class, zone, offers, requests, bids, badge and how many trades and votes you have, and where you are while you are open for work. Leave any time in Settings."
 local function off() return not E.P.market and not E.Test.on end
 
 local function goLive()
@@ -74,13 +74,19 @@ end
 
 local function minutes(till) return math.max(1, math.ceil((till - time()) / 60)) .. " min left" end
 local function bidsText(n) return n == 0 and "No bids yet" or n == 1 and "1 bid" or n .. " bids" end
-local function starsLine(key, side)
-    local avg, n = E.Stars.Of(key, side)
-    return avg and ("%.1f stars from %d player%s"):format(avg, n, n == 1 and "" or "s") or "No stars yet"
-end
+local function customerVotes(key) return E.Badges.Votes(E.Votes.Of(key, "b")) end
 local function price(p) return E.PriceText(p) end
 -- "3 stacks for 1g" where it goes by the stack
 local function each(o) return o.n and S.Stacks(o.n) .. " for " .. price(o.sum) or price(o.price) end
+
+local ODD = "unusually low"
+-- What the tooltip adds about a price: that it is far under the usual one, and the
+-- lowest price Handyman takes for food and water
+local function priceLines(t, o)
+    local usual = o.odd and E.Prices.Usual(o.code, o.recipe)
+    if usual then T.TipLine(t, "Unusually low. Others usually ask " .. E.Money(usual) .. (o.n and " a stack" or "") .. " (last 7 days).", "text", true) end
+    if S.LimitText(o.code) then T.TipLine(t, "On Handyman this costs " .. S.LimitText(o.code) .. ".", "dim", true) end
+end
 
 -- Ask at once, or first choose how many and who goes to whom
 local function startAsk(o)
@@ -193,6 +199,7 @@ local function makeRow(parent)
         if it.child then
             local o = it.offer
             if o.recipe > 0 then E.Call(t.SetSpellByID, t, o.recipe) else T.TipLine(t, S.byCode[o.code].name) end
+            priceLines(t, o)
             if o.rival then T.TipLine(t, "Go lower sets your price to " .. E.Money(M.Lower(o) or 1) .. ".", "gold", true) end
             return
         end
@@ -205,7 +212,8 @@ local function makeRow(parent)
                 T.TipLine(t, S.byCode[p.code].name .. (rank > 0 and " " .. rank or ""))
             end
             placeLines(t, g.who)
-            T.TipLine(t, starsLine(g.who.key, "s"), "dim")
+            if g.low then priceLines(t, g.low) end
+            E.Badges.Tip(t, g.who.key)
         elseif it.offer then
             local o = it.offer
             t:AddLine(o.who.name)
@@ -213,18 +221,19 @@ local function makeRow(parent)
             if not o.chat then placeLines(t, o.who) end
             if o.chat then T.TipLine(t, o.text, "text", true) end
             if o.recipe and o.recipe > 0 then T.TipLine(t, S.Label(o.code, o.recipe), "gold") end
-            T.TipLine(t, starsLine(o.who.key, "s"), "dim")
+            if not o.chat then priceLines(t, o) end
+            if not o.chat then E.Badges.Tip(t, o.who.key) end
             if o.chat then T.TipLine(t, "Seen in public chat. No Handyman there, so you whisper them yourself.", "dim", true) end
             if o.rival then T.TipLine(t, "Go lower sets your price to " .. E.Money(M.Lower(o) or 1) .. ".", "gold", true) end
         elseif it.job then
             t:AddLine(it.job.name)
             for _, id in ipairs(M.Wants(it.job)) do T.TipLine(t, S.Label(it.job.code, id), "gold") end
             if M.Words(it.job) ~= "" then T.TipLine(t, M.Words(it.job), "text", true) end
-            T.TipLine(t, "As a customer: " .. starsLine(it.job.key, "b"), "dim")
+            T.TipLine(t, "As a customer: " .. (customerVotes(it.job.key) or "no votes yet"), "dim")
         else
             t:AddLine(it.order.name)
             if it.order.place then T.TipLine(t, "Meet at " .. (L.Name(it.order.place) or "their place"), "dim", true) end
-            T.TipLine(t, "Done moves it to History, where you can give stars.", "text", true)
+            T.TipLine(t, "Done moves it to History, where you can vote.", "text", true)
         end
         if it.folds then T.TipLine(t, unfolded[it.group.who.key] and "Click to fold." or ("Click to see all %d."):format(it.group.all), "gold") end
         if not it.order and not (it.job or it.group and it.group.who or it.offer.who).me then T.TipLine(t, "Right-click: never show this player again.", "faint") end
@@ -313,7 +322,7 @@ local function fillGroup(r, g)
     end
     r.sub:SetText(table.concat(names, ", ") .. (code and n > 3 and "  " .. T.Code("faint") .. "+" .. n - 3 .. " more|r" or ""))
     r.price:SetText(g.low and g.low.n and each(g.low) or (g.mixed and "from " or "") .. price(g.price))
-    r.cap:SetText(g.under > 0 and g.under .. " undercut" or placed(g.who) or "")
+    r.cap:SetText(g.odd and ODD or g.under > 0 and g.under .. " undercut" or placed(g.who) or "")
     button(r)
 end
 
@@ -344,7 +353,7 @@ local function fillRow(r, it)
         r.name:SetText(S.Label(o.code, o.recipe))
         r.score:Set(nil)
         r.price:SetText(each(o))
-        r.cap:SetText(o.rival == o.price and "tied for lowest" or o.best and "lowest" or o.rival and "lowest is " .. E.Money(M.Rival(o)) or "")
+        r.cap:SetText(o.odd and ODD or o.rival == o.price and "tied for lowest" or o.best and "lowest" or o.rival and "lowest is " .. E.Money(M.Rival(o)) or "")
         thingButton(r, o)
         makeRoom(r, 106, true)
         return
@@ -366,7 +375,7 @@ local function fillRow(r, it)
     elseif it.group and not it.offer then
         local g = it.group
         r.mark:SetShown(g.me or false)
-        r.score:Set(g.stars, g.votes)
+        r.score:Set(g.tier)
         r.fold:SetGlyph(unfolded[g.who.key] and "up" or "down")
         fillGroup(r, g)
     elseif it.offer then
@@ -374,7 +383,7 @@ local function fillRow(r, it)
         r.mark:SetShown(o.me or false)
         r.icon:SetTexture(S.byCode[o.code].icon)
         r.name:SetText(o.me and "You" or named(o.who))
-        r.score:Set((g or o).stars, (g or o).votes)
+        r.score:Set(g and g.tier)
         if o.chat then
             r.sub:SetText((T.Code("faint") .. "Chat %s|r  %s"):format(E.Ago(o.chat), o.text))
             r.price:SetText(""); r.cap:SetText("")
@@ -383,7 +392,7 @@ local function fillRow(r, it)
             r.sub:SetText(join(o.recipe > 0 and S.Label(o.code, o.recipe) or S.byCode[o.code].name .. (o.rank > 0 and " " .. o.rank or ""), placed(o.who))
                 .. (it.folds and "  " .. T.Code("faint") .. "+" .. g.all - 1 .. " more|r" or ""))
             r.price:SetText(each(o))
-            r.cap:SetText(o.rival == o.price and "tied for lowest" or o.best and "lowest" or "")
+            r.cap:SetText(o.odd and ODD or o.rival == o.price and "tied for lowest" or o.best and "lowest" or "")
             thingButton(r, o)
         end
     else
@@ -392,7 +401,7 @@ local function fillRow(r, it)
         r.mark:SetShown(j.me or mine ~= nil)
         r.icon:SetTexture(S.byCode[j.code].icon)
         r.name:SetText(j.me and "Your request" or named(j))
-        r.score:Set(E.Stars.Of(j.key, "b"))
+        r.score:Votes(E.Votes.Of(j.key, "b"))
         r.sub:SetText(j.picked and "Waiting for " .. (j.pickedName or "them") .. " to answer" or join(M.Title(j), M.Note(j), M.Zone(j.map)))
         r.price:SetText(low and price(low.price) or j.price > 0 and E.Money(j.price) or "open")
         r.cap:SetText(low and (#bids == 1 and "1 bid" or "lowest of " .. #bids) or j.price > 0 and "pays up to" or "no bids yet")
@@ -502,7 +511,7 @@ local function fillBid(r, b)
     local job = openJob()
     local low = job and M.Lowest(job)
     r.name:SetText(b.me and "You" or named(b))
-    r.score:Set(E.Stars.Of(b.key, "s"))
+    r.score:Set((E.Badges.Of(b.key)))
     r.rank:SetText(b.listed and "List price" or b.rank > 0 and "Skill " .. b.rank or "")
     r.price:SetText(price(b.price))
     local right = math.max(190, 118 + r.price:GetStringWidth())
@@ -733,6 +742,8 @@ local function buildAsk(page)
     ui.askSum:SetPoint("BOTTOMLEFT", 2, 18)
     ui.askSumText = T.Text(f, "sub", "faint")
     ui.askSumText:SetPoint("LEFT", ui.askSum, "RIGHT", 8, -2)
+    ui.askLimit = T.Text(f, "cap", "faint")
+    ui.askLimit:SetPoint("BOTTOMLEFT", 2, 50)
     ui.askGo = T.Button(f, "Ask", 168, 38, function()
         -- they may have changed it, gone, or stopped travelling since this form came up
         local now = P.AskRow()
@@ -801,6 +812,7 @@ local function refreshAsk()
     local sum = M.Total(o, ask.stacks, ask.come)
     ui.askSum:SetText(price(sum))
     ui.askSumText:SetText(sum > 0 and "in total, paid in the trade window" or "is up to you")
+    ui.askLimit:SetText(S.LimitText(o.code) and "On Handyman, " .. S.byCode[o.code].name:lower() .. " costs " .. S.LimitText(o.code) .. "." or "")
     ui.askGo:SetEnabled(not blocked)
 end
 
@@ -913,8 +925,7 @@ local function refreshJob()
     ui.jobClose:SetShown(j.me or false)
     ui.jobIcon:SetTexture(S.byCode[j.code].icon)
     ui.jobText:SetText(M.Title(j) .. (M.Note(j) ~= "" and "\n" .. T.Code("dim") .. M.Note(j) .. "|r" or ""))
-    local avg, n = E.Stars.Of(j.key, "b")
-    ui.jobWho:SetText(join(j.me and "You" or named(j), avg and ("%.1f stars (%d)"):format(avg, n), M.Zone(j.map), minutes(j.till)))
+    ui.jobWho:SetText(join(j.me and "You" or named(j), customerVotes(j.key), M.Zone(j.map), minutes(j.till)))
     ui.jobPrice:SetText(low and price(low.price) or j.price > 0 and E.Money(j.price) or "Open")
     ui.jobCap:SetText(low and (low.listed and "lowest offer" or "lowest bid") .. (j.price > 0 and ", pays up to " .. E.Money(j.price) or "") or j.price > 0 and "pays up to" or "to any bid")
     ui.bidsHead:SetText(j.me and (#bids == 1 and "1 offer" or #bids .. " offers") or bidsText(#bids))
@@ -981,7 +992,7 @@ function P.Refresh()
         ui.stackPick:SetShown(pile); ui.stackText:SetShown(pile)
         ui.stackPick:Refresh()
         ui.text:SetWidth(pile and 528 - 220 - 28 - math.ceil(ui.stackText:GetStringWidth()) or mats and 528 - 38 - 28 - math.ceil(ui.matsText:GetStringWidth()) or 528)
-        ui.chosen:SetText(#ui.picked > 1 and #ui.picked .. " chosen, one price" or ui.picked[1] and S.Label(ui.code, ui.picked[1]) or name)
+        ui.chosen:SetText(S.LimitText(ui.code) or #ui.picked > 1 and #ui.picked .. " chosen, one price" or ui.picked[1] and S.Label(ui.code, ui.picked[1]) or name)
         ui.go:SetLabel(off() and "Join, get offers" or "Get offers")
     end
 end

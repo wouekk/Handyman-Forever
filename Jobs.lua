@@ -80,7 +80,10 @@ function J.Remember(h, quiet)
     local i = #list
     while i > 0 and list[i].at > h.at do i = i - 1 end
     table.insert(list, i + 1, h)
-    if h.side ~= "hire" then sum.paid, sum.jobs = sum.paid + (h.paid or 0), sum.jobs + 1 end
+    if h.side ~= "hire" then
+        sum.paid, sum.jobs = sum.paid + (h.paid or 0), sum.jobs + 1
+        if h.traded then E.Badges.Count(h.key) end
+    end
     while #list > 300 do table.remove(list, 1) end
     if not quiet then changed() end
 end
@@ -440,9 +443,12 @@ local function traded(t)
         if job.traded then job.paidAt = time() E.Fire("TRADED", job) end
     elseif work then
         sum.paid = sum.paid + work.paid - before
-        if workNew and work.traded then E.Bar.Rate({ key = work.key, name = work.who }, "b") end
+        if workNew and work.traded then
+            E.Badges.Count(work.key)
+            E.Bar.Rate({ key = work.key, name = work.who }, "b", work.at)
+        end
     end
-    if hire and not order and hireNew and hire.traded then E.Bar.Rate({ key = hire.key, name = hire.who }, "s") end
+    if hire and not order and hireNew and hire.traded then E.Bar.Rate({ key = hire.key, name = hire.who }, "s", hire.at) end
     if work or hire then changed() end
     if order then E.Fire("MARKET") end
 end
@@ -451,17 +457,11 @@ end
 local function partner(t)
     local name = not t.key and E.UnitFullName("NPC") or nil
     t.key = t.key or E.Key(name)
-    return name
 end
 
 E.RegisterEvent("TRADE_SHOW", function()
     trade = { got = 0, gave = 0 }
-    local name = partner(trade)
-    if trade.key then
-        -- the address the game itself gave me, where I have one
-        local known = J.Find(trade.key) or E.Market.Order(trade.key) or E.Market.offers[trade.key]
-        E.Fire("TRADING", known and known.addr or name)
-    end
+    partner(trade)
 end)
 for _, ev in ipairs({ "TRADE_MONEY_CHANGED", "PLAYER_TRADE_MONEY", "TRADE_ACCEPT_UPDATE" }) do
     E.RegisterEvent(ev, function()
