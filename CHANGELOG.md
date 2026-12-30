@@ -1,5 +1,15 @@
 # Handyman changelog
 
+## 0.30.0 - 2026-12-30
+Your customer on the map.
+
+- A customer in your party gets their own pin on the world map and the minimap. It moves with them and goes away when the job is done or they leave. They don't need Handyman. OpenMap works too.
+- The pin wears their badge: bronze, silver, gold or purple for Certified Handyman badges, and the coin for Patrons. Without a badge it is plain gold with a hammer.
+- When they are further away than the minimap shows, the pin stands at its edge and points the way.
+- Move the mouse over the pin to see who it is, what they want and the zone they are in. A click opens the job.
+- Settings has a new part, Map pins. Pin size makes all of Handyman's pins smaller or bigger, from 50% to 250%, for every screen. The customer pins have their own switch.
+- The game doesn't tell where players are inside dungeons and raids, so there is no pin there.
+
 ## 0.29.0 - 2026-12-30
 Patron badges for players who tip well.
 

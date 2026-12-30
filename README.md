@@ -44,6 +44,7 @@ Works with every player on your realm through normal chat and whispers — no on
 * **Request a service.** Say what you need and the most you'll pay. Players bid lower, and you pick one.
 * **Search a recipe** to find the players who can make it.
 * **Find them on the map.** Players on the live market show as pins on the world map and the minimap, with an icon for their service. OpenMap works too.
+* **Find your customer.** A customer in your party gets their own pin that moves with them, even without Handyman. It shows their badge, and you choose how big the pins are.
 
 <img src="art/page/feature-map.jpg" width="100%" alt="Find them on the map: players as pins on the world map and the minimap">
 

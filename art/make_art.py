@@ -136,9 +136,11 @@ sheet.paste(halo, (192, 192)); sheet.save(f'{OUT}/pins.tga')
 # the same size, and shrunk with the colour weighted by alpha, so no grey edge stays
 BADGES = {'t1_verified': 1024, 't2_trusted': 800, 't3_certified': 962, 't4_master': 782}      # half the width of the art
 os.makedirs(f'{OUT}/Badges', exist_ok=True)
+FACES = []                                   # the cut badges, for the pins of customers below
 for n, half in BADGES.items():
     im = Image.open(f'{HERE}/badges/{n}.png').convert('RGBA'); k = im.width / 2048; c = im.width / 2
     im = im.crop([round(v) for v in (c - half * k, c - half * k, c + half * k, c + half * k)])
+    FACES.append(im)
     a = np.asarray(im).astype('float32'); w = a[..., 3:] / 255
     f = lambda ch: np.asarray(Image.fromarray(ch).resize((64, 64), Image.LANCZOS))
     al = np.clip(f(w[..., 0]), 0, 1)
@@ -158,7 +160,9 @@ for n, h in half.items():
     if n == 'gilded_patron': shape |= (out <= 541) | ((out <= 694) & (far <= 984))        # the plates behind the diamond
     a[..., 3] *= shape
     c, r = im.width / 2, round(h * k)
-    a = a[round(c - r):round(c + r), round(c - r):round(c + r)]; w = a[..., 3] / 255
+    a = a[round(c - r):round(c + r), round(c - r):round(c + r)]
+    FACES.append(Image.fromarray(a.clip(0, 255).astype('uint8')))
+    w = a[..., 3] / 255
     f = lambda ch: np.asarray(Image.fromarray(ch).resize((128, 128), Image.LANCZOS))
     al = np.clip(f(w), 0, 1)
     rgb = np.stack([f(a[..., i] * w) for i in range(3)], -1) / np.maximum(al, 1 / 255)[..., None]
@@ -172,3 +176,39 @@ save(Image.fromarray((255 * np.clip(k, 0, 1)).astype('uint8')).resize((32, 32), 
 y, x = np.mgrid[0:64, 0:64].astype(float); far = np.abs(x - 31.5) + np.abs(y - 31.5)
 k = np.where(far > 18, np.clip(1 - (far - 18) / 13, 0, 1) ** 1.6, np.clip(1 - (18 - far) / 7, 0, 1) ** 2)
 save(Image.fromarray((255 * k).astype('uint8')), 'halo')
+
+# The pins of customers in my party: four by two cells of 128, in FACE order of MapPins.lua. A drop
+# whose tip stands on the spot, its edge in the colour of their badge (Badges.lua) and the badge in it.
+# The first one is for players without a badge, with the hammer of the emblem. The last one is the light behind a pin.
+DROPS = [((255, 214, 122), None)] + list(zip([(212, 135, 72), (194, 204, 214), (240, 195, 94), (181, 123, 255), (255, 204, 92), (255, 230, 140)], FACES))
+def drop(colour, face):
+    k = 4; W = 128 * k; yy, xx = (np.mgrid[0:W, 0:W].astype(float) + .5) / k
+    cx, cy, R, tip = 64, 52, 45, 124
+    # how far inside the edge: a circle, and below it the two lines that touch it and meet in the tip
+    sn = R / (tip - cy); cs = (1 - sn * sn) ** .5
+    side = (tip - yy) * sn - np.abs(xx - cx) * cs
+    ring = R - np.hypot(xx - cx, yy - cy)
+    inside_ = np.where(yy > cy + R * sn, side, ring)
+    def cut(d): return np.clip((inside_ - d) * k / 1.5 + .5, 0, 1)[..., None]
+    up = np.clip(yy / tip, 0, 1)[..., None]; c = np.array(colour, float)
+    light, deep = c + (255 - c) * .45, c * .62
+    a = cut(-2.5) * .95; rgb = np.zeros((W, W, 3))
+    for d, col in ((0, light * (1 - up) + deep * up), (6, np.array([18, 14, 10.])), (8, c * .7), (9.5, None)):
+        if col is None: col = np.array([30, 24, 18.]) + c * .32 * np.clip(1 - np.hypot(xx - cx, yy - cy) / R, 0, 1)[..., None]
+        m = cut(d); rgb = rgb * (1 - m) + col * m
+    im = Image.fromarray(np.concatenate([rgb, a * 255], -1).clip(0, 255).astype('uint8'))
+    if face is None:
+        n = 46 * k; g = glyph('hammer', n, 2.4); mask = Image.new('L', (W, W), 0); mask.paste(g, (int(cx * k - n / 2), int(cy * k - n / 2)))
+        pic = Image.new('RGBA', (W, W), tuple(int(v) for v in light) + (0,)); pic.putalpha(mask)
+    else:
+        n = 82 * k; pic = Image.new('RGBA', (W, W), (0, 0, 0, 0)); pic.paste(face.resize((n, n), Image.LANCZOS), (int(cx * k - n / 2), int(cy * k - n / 2)))
+    sh = Image.new('RGBA', (W, W), (0, 0, 0, 0)); sh.putalpha(pic.getchannel('A').filter(ImageFilter.GaussianBlur(2 * k)).point(lambda v: int(v * .7)))
+    im = Image.alpha_composite(Image.alpha_composite(im, sh), pic)
+    return im.resize((128, 128), Image.LANCZOS)
+sheet = Image.new('RGBA', (512, 256), (0, 0, 0, 0))
+for i, (c, f) in enumerate(DROPS): sheet.paste(drop(c, f), (i % 4 * 128, i // 4 * 128))
+# the light is drawn 1.35 times the size of the pin, see newDrop
+yy, xx = np.mgrid[0:128, 0:128].astype(float); d = np.hypot(xx - 63.5, np.maximum(np.abs(yy - 57) - 6, 0))
+k = np.clip(1 - np.maximum(d - 34, 0) / 23, 0, 1) ** 1.6
+halo = Image.new('RGBA', (128, 128), (255, 255, 255, 0)); halo.putalpha(Image.fromarray((255 * k).astype('uint8')))
+sheet.paste(halo, (384, 128)); sheet.save(f'{OUT}/customers.tga')

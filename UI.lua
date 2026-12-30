@@ -544,10 +544,20 @@ local function buildSettings(page)
     switch("Pop up new requests and lower bids", "Requests you can do, and players who bid under you.", "jobPopups")
     switch("Show my zone", nil, "zone", function() E.Fire("PLACE") end)
     switch("Show me on the map", "Where you are, or your meeting point, only while you are open for work.", "onMap", function() E.Fire("PLACE") end)
-    switch("Show others on the world map", "Players who offer something. A click opens their offers.", "mapPins", function() E.Fire("OPTIONS_CHANGED") end)
-    switch("Show others on the minimap", nil, "miniPins", function() E.Fire("OPTIONS_CHANGED") end)
     switch("Whisper window", "Comes back by itself when a customer writes to you again.", "talk")
     switch("Job in the whisper window", "While that window is open, it has the customer's job and its buttons.", "dock", E.Talk.Refit)
+
+    group("Map pins")
+    switch("Show customers in your party", "On the world map and the minimap, wherever they go. They don't need Handyman.", "partyPins", function() E.Fire("PINS") end)
+    switch("Show others on the world map", "Players on the live market who offer something. A click opens their offers.", "mapPins", function() E.Fire("OPTIONS_CHANGED") end)
+    switch("Show others on the minimap", nil, "miniPins", function() E.Fire("OPTIONS_CHANGED") end)
+    local pins = row("Pin size", "For all pins on both maps.")
+    local ps = T.Slider(pins, 176, 0.5, 2.5, 0.05, function() return E.P.pinScale end, function(v)
+        E.P.pinScale = v
+        E.Fire("PINS")
+    end, function(v) return math.floor(v * 100 + 0.5) .. "%" end)
+    ps:SetPoint("RIGHT", -16, 0)
+    set[#set + 1] = ps
 
     group("Finding customers")
     switch("Read public chat", "Lists players who ask for something you offer.", "readChat")
