@@ -28,6 +28,11 @@ local PHRASES = {
     { "fw", "mage food" }, { "fw", "mage water" }, { "fw", "food and water" }, { "fw", "food water" }, { "fw", "water and food" },
     { "fw", "conjured food" }, { "fw", "conjured water" }, { "fw", "conjure water" }, { "fw", "conjure food" },
 }
+for _, c in ipairs(E.Stations.list) do
+    for _, w in ipairs(c.say or {}) do
+        if w:find(" ", 1, true) then PHRASES[#PHRASES + 1] = { "st", w, true }; PHRASES[#PHRASES + 1] = { "st", w .. "s", true } end
+    end
+end
 local TRAVEL = set("tp teleport teleports")            -- in chat only with a city to go to
 local BUY = set([[wtb w2b lf iso need needs needing needed wanted buying want paying pay looking lfs]])
 local SELL = set([[wts selling lfw offering offer sell wtsell w2s providing]])
@@ -47,7 +52,9 @@ local LEAD_A = set("a an any the good for")
 -- after or before a craft these make it goods, not a service
 local MATS = set("mats mat materials")
 local READY = set("ready provided supplied in on with here have available included are")
-local PLANS = set("recipe recipes formula formulas pattern patterns plans plan schematic schematics")
+local PLANS = set("recipe recipes formula formulas pattern patterns plans plan schematic schematics blueprint blueprints")
+-- "WTS Loom" sells the item, "WTS Loom access" the use of one that stands
+local USE = set("access use service up here")
 local GOODS = set("rod rods dust shard shards bag bags supplies stuff leveling levelling")
 local LESSON = set("trainer trainers quest quests book books manual manuals")
 local LEVEL = set("leveling levelling lvling level lvl skilling my")
@@ -168,6 +175,10 @@ local function counts(words, i, code)
     if craft and not person then
         if LEVEL[prev] then return false end
         if prev == "for" and before ~= "" and not (WHO[before] or MONEY[before] or before:find("^%d+[gs]$")) then return false end
+    end
+    if code == "st" then
+        if plans or PLANS[nxt] or prev == "field" then return false end          -- a Field Repair Bot is another thing
+        if (SELL[prev] or SELL[before]) and not USE[nxt] then return false end
     end
     if VERB[w] and prev == "to" and WISH[before] then return false end
     if code == "po" then
@@ -463,6 +474,7 @@ end
 -- Something I can make but switched off is not for me, unless the line also fits
 -- what is on: another rank of that enchant, or a second wish
 local function switchedOff(code, text, recipe, sure)
+    if code == "st" and not recipe then return S.StationIn(text) ~= nil end          -- one I can't put up
     if not recipe or S.IsOn(code, recipe) or S.IsOn(code, 0) then return false end
     if code == "en" and S.LineOn(recipe) then return false end
     if sure and sure.part < 0.5 and code ~= "en" then return false end         -- one word of a long name: too unsure to drop them

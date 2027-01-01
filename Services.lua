@@ -31,6 +31,8 @@ S.list = {
     { code = "su", name = "Summons",        class = "WARLOCK", cast = 698, icon = "Spell_Shadow_Twilight" },
     { code = "fw", name = "Food and water", class = "MAGE", icon = "INV_Drink_18",
       spells = { 5504, 5505, 5506, 6127, 10138, 10139, 10140, 587, 597, 990, 6129, 10144, 10145, 28612 } },
+    -- the Loom, the Arcane Salvager ...: put up at a campfire, for everybody near it (Stations.lua)
+    { code = "st", name = "Camp stations", icon = "Spell_Fire_Fire", ask = "No camp station with that name." },
 }
 S.byCode, S.byLine = {}, {}
 for i, s in ipairs(S.list) do
@@ -89,6 +91,7 @@ S.WORDS = {
     ck = [[cook cooks cooking chef]],
     po = [[portal portals port ports]],
     su = [[summon summons summoning summ]],
+    st = "loom looms salvager salvagers fermenter fermenters hybridizer",
 }
 S.WORD = {}
 for code, list in pairs(S.WORDS) do for w in pairs(set(list)) do S.WORD[w] = code end end
@@ -113,6 +116,7 @@ end
 --  What this character can do: S.mine[code] = { rank, max }
 -------------------------------------------------------------------------------
 S.mine = {}
+S.skills = {}              -- [skill line] = { rank, max }, also those without a service
 S.links = {}
 
 local function skillLines()
@@ -143,6 +147,7 @@ end
 function S.Scan()
     if not E.char then return end
     local lines, mine = skillLines(), {}
+    S.skills = lines
     local _, class = UnitClass("player")
     for _, s in ipairs(S.list) do
         if s.code == "lo" then
@@ -151,6 +156,15 @@ function S.Scan()
             end
         elseif s.line then
             mine[s.code] = lines[s.line]
+        elseif s.code == "st" then           -- the skill is what counts: who has no blueprint can buy one ready made
+            local names = {}
+            for _, c in ipairs(E.Stations.list) do
+                if lines[c.line] and lines[c.line].rank >= c.need then names[c.id] = S.SpellName(c.id) or c.name end
+            end
+            if next(names) then
+                mine.st = { rank = 0, max = 0 }
+                E.char.recipes.st = names
+            end
         elseif s.code == "su" then
             if class == "WARLOCK" and knows(s.cast) then mine.su = { rank = 0, max = 0 } end
         elseif s.code == "tp" then
@@ -196,6 +210,16 @@ function S.Single(code) return code == "lo" or code == "su" or code == "tp" end
 
 -- Work that uses up materials: the crafts, not lockpicking or spells
 function S.TakesMats(code) return S.byCode[code].line ~= nil and not S.Single(code) end
+
+-- How many things one request can name. Camp items share a cooldown of an hour, so one player
+-- puts up one.
+function S.Most(code) return code == "st" and 1 or 6 end
+
+-- The game's own words about a thing. A station is told best by its item.
+function S.Tooltip(tip, code, id)
+    local c = code == "st" and E.Stations.byId[id]
+    if c then E.Call(tip.SetItemByID, tip, c.item) else E.Call(tip.SetSpellByID, tip, id) end
+end
 
 -- Scrolls in my bags for a service that uses one up
 function S.Stock(code)
@@ -302,6 +326,8 @@ function S.Label(code, id, bare)
         local l = E.Enchants.Label(e)
         return bare and l or e.slot .. ": " .. l
     end
+    local c = code == "st" and E.Stations.byId[id]
+    if c then return S.SpellName(id) or c.name end
     local name = E.char.recipes[code] and E.char.recipes[code][id] or S.SpellName(id)
     if not name then return "Recipe " .. id end
     if code == "en" then
@@ -326,13 +352,15 @@ end
 local ALSO = {
     en = "enchanter", al = "alchemist", lw = "leatherworker", eg = "engineer", ta = "tailor", bs = "blacksmith", ck = "cook",
     lo = "lockpicker lockbox rogue", po = "mage port teleport", tp = "mage port teleport", su = "warlock summoner", fw = "mage",
+    st = "campfire camping",
 }
 local words, called = {}, {}
 local function haystack(code, id)
     local k = code .. id
     if not words[k] then
         local e = code == "en" and E.Enchants.byId[id]
-        local text = S.Flat(S.Label(code, id) .. " " .. (S.SpellName(id) or "") .. (e and " " .. e.what or ""))
+        local text = S.Flat(S.Label(code, id) .. " " .. (S.SpellName(id) or "") .. (e and " " .. e.what or "")
+            .. (code == "st" and E.Stations.byId[id] and " " .. E.Stations.PROFESSION[E.Stations.byId[id].line] or ""))
         if id ~= 0 and not S.SpellName(id) or e and not e.label then return text end      -- the game may know it later
         words[k] = text
     end
@@ -419,6 +447,13 @@ function S.Rows(code, tokens, all)
             for id in pairs(known) do if not seen[id] then rest[#rest + 1] = id end end
             for _, id in ipairs(order(code, rest)) do put(id, S.Label(code, id), "Other", true) end
         end
+    elseif code == "st" then          -- those of my professions, also the ones my skill is too low for
+        for _, c in ipairs(E.Stations.list) do
+            if S.skills[c.line] then
+                put(c.id, S.Label(code, c.id), E.Stations.PROFESSION[c.line], known[c.id] ~= nil)
+                if out[#out] and out[#out].id == c.id then out[#out].need = c.need end
+            end
+        end
     else
         local ids, groups = {}, E.char.groups[code] or {}
         for id in pairs(known) do ids[#ids + 1] = id end
@@ -458,6 +493,8 @@ function S.Catalogue(code, tokens, max)
         for _, e in ipairs(E.Enchants.list) do if e.top or #tokens > 0 then put(e.id) end end
     elseif code == "po" then
         for _, id in ipairs(S.Portals()) do put(id) end
+    elseif code == "st" then
+        for _, c in ipairs(E.Stations.list) do put(c.id) end
     end
     if S.byCode[code].line and not S.Single(code) then
         for id in pairs(E.char.recipes[code] or {}) do if code ~= "en" or #tokens > 0 then put(id) end end
@@ -743,6 +780,18 @@ function S.City(text, mine)
     end
 end
 
+-- The camp station a line names, or nil. The longest name wins.
+function S.StationIn(text)
+    local flat, best, long = S.Flat(text), nil, 0
+    for _, c in ipairs(E.Stations.list) do
+        for i = 0, #(c.say or {}) do
+            local w = i == 0 and S.Flat(S.Label("st", c.id)):sub(2, -2) or c.say[i]
+            if #w > long and (flat:find(" " .. w .. " ", 1, true) or flat:find(" " .. w .. "s ", 1, true)) then best, long = c.id, #w end
+        end
+    end
+    return best
+end
+
 -- Recipes of mine for a search: every word must be in the name.
 -- Returns up to max of { code, id, name }, shortest names first.
 function S.Find(code, text, max)
@@ -806,6 +855,11 @@ function S.Guess(code, text, on)
     if code == "po" then
         local id = S.City(text, true)
         if not id or on and not S.IsOn(code, id) then return nil end
+        return S.Label(code, id), id, { hits = 1, long = 9, part = 1 }
+    end
+    if code == "st" then
+        local id = S.StationIn(text)
+        if not id or not S.Knows(code, id) or on and not S.IsOn(code, id) then return nil end
         return S.Label(code, id), id, { hits = 1, long = 9, part = 1 }
     end
     local flat = join(S.Flat(text))

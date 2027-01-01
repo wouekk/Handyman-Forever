@@ -100,8 +100,8 @@ def coloured(round_):
     return im.resize((64, 64), Image.LANCZOS)
 coloured(False).save(f'{OUT}/Icon.tga'); coloured(True).save(f'{OUT}/Minimap.tga')
 
-# map pins, in colour: four by four cells of 64. A dark diamond in a double gold edge, like the
-# emblem, with the picture of a service. The order is PINS in MapPins.lua. The last one is the light behind a pin.
+# map pins, in colour: four by eight cells of 64, the last three rows still free. A dark diamond in a double gold edge, like the
+# emblem, with the picture of a service. The order is PINS in MapPins.lua. The light behind a pin is in the sixteenth cell.
 PINS = [('wand-sparkles', (150, 110, 235)), ('scissors', (225, 130, 175)), ('key-round', (205, 190, 120)), ('anvil', (150, 165, 185)),
         ('backpack', (190, 130, 80)), ('flask-conical', (95, 195, 125)), ('cog', (215, 165, 80)), ('flame', (240, 125, 65)),
         ('cooking-pot', (220, 105, 90)), ('bandage', (235, 215, 190)), ('door-open', (85, 165, 240)), ('footprints', (90, 205, 225)),
@@ -125,8 +125,9 @@ def pin(name, tint):
     rgb = rgb * (1 - m) + np.array([255, 246, 226.]) * m
     out = np.concatenate([rgb, a * 255], -1).clip(0, 255).astype('uint8')
     return Image.fromarray(out).resize((64, 64), Image.LANCZOS)
-sheet = Image.new('RGBA', (256, 256), (0, 0, 0, 0))
+sheet = Image.new('RGBA', (256, 512), (0, 0, 0, 0))
 for i, (n, tint) in enumerate(PINS): sheet.paste(pin(n, tint), (i % 4 * 64, i // 4 * 64))
+sheet.paste(pin('tent', (235, 150, 75)), (0, 256))          # camp stations, after the light
 yy, xx = np.mgrid[0:64, 0:64].astype(float); far = np.abs(xx - 31.5) + np.abs(yy - 31.5)
 k = np.where(far < 20, 1, np.clip(1 - (far - 20) / 11.5, 0, 1)) ** 1.5
 halo = Image.new('RGBA', (64, 64), (255, 255, 255, 0)); halo.putalpha(Image.fromarray((255 * k).astype('uint8')))

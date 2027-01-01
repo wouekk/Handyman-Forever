@@ -20,6 +20,7 @@ Works with every player on your realm through normal chat and whispers — no on
 * **Advertise with one click.** Handyman writes the line from what you switched on and posts it in Trade, or in the services channel where there is one. The line keeps up when you change a price.
 * **Spot customers.** Players who whisper you, or ask in public chat for something you offer, show up in a list and a small popup. Ignore a long spam message once, and it won't come up again.
 * **Sell food and water by the stack.** Say how many stacks, and what they cost together.
+* **Set up camp for others.** Offer your Loom, Arcane Salvager, or another camp station, and put it up at a campfire for your customer.
 * **Choose where you meet.** Pick a meeting point, or offer to come to the customer for a price.
 * **Invite with one click.** Customers who want a portal, a summon, food, or water come with an Invite button. Handyman can also invite new customers by itself, if you switch that on.
 * **Find your customer.** A customer in your party gets a pin on the map and the minimap that moves with them. It shows their badge, and they don't need Handyman for it. You choose how big the pins are.
@@ -98,9 +99,10 @@ Do good work and it shows. After a completed trade between two Handyman users, y
   <img src="art/page/services/portals.svg" width="48" height="48" alt="Mage portals" title="Mage portals">
   <img src="art/page/services/summons.svg" width="48" height="48" alt="Warlock summons" title="Warlock summons">
   <img src="art/page/services/food-and-water.svg" width="48" height="48" alt="Food and water" title="Food and water">
+  <img src="art/page/services/camp-stations.svg" width="48" height="48" alt="Camp stations" title="Camp stations">
 </p>
 
-Enchanting, Tailoring, Blacksmithing, Leatherworking, Alchemy, Engineering, Smelting, Cooking, First Aid, lockpicking, mage portals, portals with pickup, warlock summons, food, and water.
+Enchanting, Tailoring, Blacksmithing, Leatherworking, Alchemy, Engineering, Smelting, Cooking, First Aid, lockpicking, mage portals, portals with pickup, warlock summons, food, water, and camp stations.
 
 ## Getting started
 

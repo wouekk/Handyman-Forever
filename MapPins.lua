@@ -20,8 +20,8 @@ local floor, max, min, sin, cos, abs, sqrt = math.floor, math.max, math.min, mat
 
 -- The cells of Media/pins (make_art.py has the same order)
 local CELL = {}
-for i, c in ipairs({ "en", "ta", "lo", "bs", "lw", "al", "eg", "sm", "ck", "fa", "po", "tp", "su", "fw", "many", "halo" }) do
-    CELL[c] = { (i - 1) % 4 / 4, floor((i - 1) / 4) / 4 }
+for i, c in ipairs({ "en", "ta", "lo", "bs", "lw", "al", "eg", "sm", "ck", "fa", "po", "tp", "su", "fw", "many", "halo", "st" }) do
+    CELL[c] = { (i - 1) % 4 / 4, floor((i - 1) / 4) / 8 }
 end
 
 local BIG, SMALL = 40, 22          -- on screen, on the world map and on the minimap
@@ -291,7 +291,7 @@ end
 -------------------------------------------------------------------------------
 local function cut(t, code)
     local c = CELL[code] or CELL.many
-    t:SetTexCoord(c[1], c[1] + 0.25, c[2], c[2] + 0.25)
+    t:SetTexCoord(c[1], c[1] + 0.25, c[2], c[2] + 0.125)
 end
 
 local function click(g)

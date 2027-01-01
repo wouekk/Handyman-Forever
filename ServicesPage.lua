@@ -175,7 +175,7 @@ local function makeRow(parent)
         local it = self.item
         if not it or it.head then return end
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        if it.id > 0 then E.Call(GameTooltip.SetSpellByID, GameTooltip, it.id)      -- the game's own words
+        if it.id > 0 then S.Tooltip(GameTooltip, it.code, it.id)      -- the game's own words
         else GameTooltip:AddLine(it.label) end
         if it.id == 0 and S.byCode[it.code].help then
             T.TipLine(GameTooltip, S.byCode[it.code].help, "text", true)
@@ -183,9 +183,11 @@ local function makeRow(parent)
         end
         if S.ByStack(it.code) then T.TipLine(GameTooltip, "How many stacks, and what they cost together: " .. S.LimitText(it.code) .. ".", "gold", true) end
         if not it.known then
-            T.TipLine(GameTooltip, it.code == "tp" and "Needs a portal spell. Yours come at level 40." or "You don't have this one yet.", "red")
+            T.TipLine(GameTooltip, it.code == "tp" and "Needs a portal spell. Yours come at level 40." or it.need and "Needs a skill of " .. it.need .. "." or "You don't have this one yet.", "red")
         elseif it.id == 0 and not S.Single(it.code) then
             T.TipLine(GameTooltip, "Lets customers ask for anything you can make, not only what is switched on.", "text", true)
+        elseif it.need then
+            T.TipLine(GameTooltip, "You put it up at a campfire and the customer uses it there. Each one uses up the item.", "text", true)
         end
         GameTooltip:Show()
     end)
@@ -210,6 +212,7 @@ local function fillRow(r, it)
     r.name:SetText(it.label)
     if not pile then r.name:SetWidth(196) end
     T.Color(r.name, not known and "faint" or S.Ticked(it.code, it.id) and "text" or "dim")
+    r.missing:SetText(it.need and "Needs " .. it.need or "Not learned")
     if not known then return end
     r.switch.on:SetAlpha(1)
     r.switch._hmP = nil                       -- another thing sits in this row now: no sliding
@@ -247,7 +250,7 @@ end
 
 local function reread()
     local code, name = now, ui.sec.name
-    if code == "class" then S.Scan(); say(code, "Up to date.") return end
+    if code == "class" or code == "st" then S.Scan(); say(code, "Up to date.") return end
     S.Reread(code, function(ok, new)
         say(code, not ok and "Open " .. name .. " yourself to read it." or new == 0 and "Up to date, nothing new."
             or "Up to date, " .. new .. " new.")
@@ -277,7 +280,7 @@ function P.Build(page, width)
     end)
     ui.master:SetPoint("RIGHT", -14, 0)
     ui.reread = T.IconButton(ui.head, "refresh", 28, reread, function()
-        return now == "class" and "Look again at what you have learned."
+        return (now == "class" or now == "st") and "Look again at what you have learned."
             or ("Read your recipes again. Opens %s for a moment. Your switches and prices stay."):format(ui.sec and ui.sec.name or "it")
     end)
     ui.reread:SetPoint("RIGHT", ui.master, "LEFT", -10, 0)

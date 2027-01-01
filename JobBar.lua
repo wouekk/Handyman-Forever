@@ -359,6 +359,7 @@ function B.CastFor(job)
         return name, name and "Open portal" or "Which portal?"
     end
     if job.code == "po" then return nil, "Cast portal" end       -- the city is picked in the menu under it
+    if job.code == "st" then return nil, "Place it" end          -- an item, see station
     if s.cast then
         return S.SpellName(s.cast), job.code == "lo" and "Pick Lock" or job.code == "su" and "Summon" or ("Open " .. s.name)
     end
@@ -387,7 +388,19 @@ local TIPS = {
     po = "Once they are next to you, cast the portal and pick the city.",
     fw = "Conjure, then trade it over.",
     su = "They must be in your group. Two others click the portal with you.",
+    st = "Place it at a campfire. Everybody near the fire can use it. One camp item an hour.",
 }
+
+-- The camp station of a job, or nil and what is still missing
+local function station(job)
+    local id = job.recipes and job.recipes[1] or (job.recipe or 0) > 0 and job.recipe or select(2, S.Guess("st", job.text))
+    local c = id and E.Stations.byId[id]
+    if not c then return nil, "Ask which camp station they need." end
+    if (E.Num(E.Call(C_Item and C_Item.GetItemCount, c.item)) or 0) == 0 then
+        return nil, ("You have no %s in your bags. Make or buy one first."):format(S.Label("st", id))
+    end
+    return c
+end
 
 -- The way to the customer, for "Portal with pickup": the party unit the scroll
 -- goes to, or nil and what is still missing
@@ -737,15 +750,20 @@ local function draw()
             spell, label = nil, "Go to them"
         end
     end
+    local camp
+    if job.code == "st" and not job.unclear then
+        camp, missing = station(job)
+        if missing and not job.traded then bar.tip:SetText(missing) end
+    end
     local list = portals(job)
     if list then spell, label = nil, job.code == "tp" and "Open portal" or "Cast portal" end
     bar.cast.menu = list ~= nil
     bar.cast.fold:SetShown(list ~= nil)
     bar.cast.text:SetPoint("CENTER", list and -8 or 0, 0)
     if menu and menu:IsShown() then if list then fillMenu(list) else fold() end end
-    local ready = spell or unit or list
-    bar.cast:SetAttribute("type", unit and "item" or spell and "spell" or nil)
-    bar.cast:SetAttribute("item", unit and "item:" .. S.byCode.tp.item or nil)
+    local ready = spell or unit or list or camp
+    bar.cast:SetAttribute("type", (unit or camp) and "item" or spell and "spell" or nil)
+    bar.cast:SetAttribute("item", unit and "item:" .. S.byCode.tp.item or camp and "item:" .. camp.item or nil)
     bar.cast:SetAttribute("unit", unit)
     bar.cast:SetAttribute("spell", spell)
     bar.cast.text:SetText(label)
@@ -780,7 +798,10 @@ E.RegisterEvent("PLAYER_REGEN_ENABLED", function() dim(false); refresh() end)
 local function active() return B.Job() or E.char and J.Current() or nil end
 local function visiting() local j = active(); return j and j.code == "tp" and j or nil end
 for _, ev in ipairs({ "GROUP_ROSTER_UPDATE", "PLAYER_UPDATE_RESTING", "BAG_UPDATE_DELAYED" }) do
-    E.RegisterEvent(ev, function() if visiting() or ev == "GROUP_ROSTER_UPDATE" then B.Refresh() end end)
+    E.RegisterEvent(ev, function()
+        local j = active()
+        if visiting() or ev == "GROUP_ROSTER_UPDATE" or ev == "BAG_UPDATE_DELAYED" and j and j.code == "st" then B.Refresh() end
+    end)
 end
 E.RegisterEvent("UNIT_SPELLCAST_SUCCEEDED", function(unit, _, spell)
     local j = visiting()

@@ -1,5 +1,17 @@
 # Handyman changelog
 
+## 0.31.0 - 2027-01-01
+Camp stations: the Loom, the Arcane Salvager and the rest.
+
+- New service, Camp stations: what your profession can put up at a campfire for everybody near it. All twelve of skill 300 are in: Alchemy Laboratory, Anarchist's Workbench, Arcane Forge, Fishing Hut, Iron Oven, Loom, Master Forge, Molten Foundry, Plague Doctor's Laboratory, Seed Hybridizer, Sewing Machine and Trapper's Workbench.
+- So are the twelve before them, from a skill of 125 or 140: Anvil, Arcane Salvager, Cookie's Feast, Fermenter, Field Guide, Fishing Rack, Greenhouse, Repair Bot, Rock Garden, Spinning Wheel, Tanning Rack and Toxin Study.
+- My services lists the ones of your professions, each with its own price and switch. They start switched off. One your skill is too low for says what it needs.
+- On the market you can request a station, one at a time, and search by its name or its profession.
+- "LF loom" or "need an arcane salvager" in chat and whispers counts as a customer, if you offer that one. Players who only sell or buy the blueprint don't.
+- The button on the job places the station from your bags, or tells you when you have none.
+- Camp stations have their own pin on the map. Restart the game after this update, or the map pins look wrong.
+- Players with an older version of Handyman don't see camp stations. Everything else works with them as before.
+
 ## 0.30.0 - 2026-12-30
 Your customer on the map.
 

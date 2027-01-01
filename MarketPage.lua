@@ -92,7 +92,7 @@ end
 local function startAsk(o)
     local p = L.Of(o.who)
     local stacks = S.ByStack(o.code) and L.Knows(o.who)
-    local come = p and p.fee and o.code ~= "tp"          -- the portal with pickup comes to them anyway
+    local come = p and p.fee and o.code ~= "tp" and o.code ~= "st"          -- the portal with pickup comes to them anyway, a station stands at a campfire
     if o.chat or not stacks and not come then M.Ask(o) return end
     ask = { row = o, stacks = stacks and (o.n or 1) or nil, come = false, travels = come and true or false }
     ui.askNote:SetText("")
@@ -111,14 +111,17 @@ local function strip(parent, all, getter, pick)
         f.all:SetPoint("LEFT")
         x = 52
     end
+    -- one row for all of them, however many there are
+    local step = math.min(34, math.floor((528 - x + 4) / #S.list))
+    local size = step - 4
     for i, s in ipairs(S.list) do
         local b = CreateFrame("Button", nil, f)
-        b:SetSize(30, 30)
-        b:SetPoint("LEFT", x + (i - 1) * 34, 0)
+        b:SetSize(size, size)
+        b:SetPoint("LEFT", x + (i - 1) * step, 0)
         b.on = T.Fill(b, "BACKGROUND", "accent", 1, -1)
         b.on:SetPoint("TOPLEFT", -2, 2); b.on:SetPoint("BOTTOMRIGHT", 2, -2)
         T.OnAccent(function(r, g, bb) b.on:SetVertexColor(r, g, bb, 1) end)
-        b.icon = T.Icon(b, 30)
+        b.icon = T.Icon(b, size)
         b.icon:SetPoint("CENTER")
         b.icon:SetTexture(s.icon)
         T.On(b, "OnClick", function() pick(s.code) end)
@@ -199,7 +202,7 @@ local function makeRow(parent)
         local it = self.item
         if it.child then
             local o = it.offer
-            if o.recipe > 0 then E.Call(t.SetSpellByID, t, o.recipe) else T.TipLine(t, S.byCode[o.code].name) end
+            if o.recipe > 0 then S.Tooltip(t, o.code, o.recipe) else T.TipLine(t, S.byCode[o.code].name) end
             priceLines(t, o)
             if o.rival then T.TipLine(t, "Go lower sets your price to " .. E.Money(M.Lower(o) or 1) .. ".", "gold", true) end
             return
@@ -630,6 +633,7 @@ local function buildPost(page)
             if not self.id then return end
             local at = picked(self.id)
             if at then table.remove(ui.picked, at)
+            elseif S.Most(ui.code) == 1 then ui.picked = { self.id }
             elseif #ui.picked < M.MAX_WANTS then ui.picked[#ui.picked + 1] = self.id
             else E.Print("A request can have %d things at most.", M.MAX_WANTS) end
             ui.need:ClearFocus()
@@ -638,7 +642,7 @@ local function buildPost(page)
         T.Hook(r, "OnEnter", function(self)
             if not self.id then return end
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-            E.Call(GameTooltip.SetSpellByID, GameTooltip, self.id)
+            S.Tooltip(GameTooltip, ui.code, self.id)
             GameTooltip:Show()
         end)
         r:HookScript("OnLeave", function() GameTooltip:Hide() end)
@@ -985,7 +989,7 @@ function P.Refresh()
         local name = S.byCode[ui.code].name
         ui.nothing:SetText(S.byCode[ui.code].ask or S.Single(ui.code) and name .. ". Write below what they should know." or
             "No recipe with that name yet. Request it anyway, and whoever does " .. name:lower() .. " sees your words.")
-        ui.need.hint:SetText("Pick one or more. Search " .. name:lower())
+        ui.need.hint:SetText((S.Most(ui.code) == 1 and "Pick one" or "Pick one or more") .. ". Search " .. name:lower())
         ui.need:SetShown(not S.Single(ui.code))
         local mats = S.TakesMats(ui.code)
         ui.mats:SetShown(mats); ui.matsText:SetShown(mats)
