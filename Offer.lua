@@ -130,25 +130,39 @@ local function write(noLink, place, bare, own)
         fill[LIST] = table.concat(out, "; ")
         return join(own or PLAIN, fill)
     end
+    -- Every service I offer is named, so what matters less goes first: my skill
+    -- numbers, "your mats", the prices. Only then does a service stay out.
+    for _, less in ipairs({
+        function() for _, p in ipairs(parts) do p.rank = "" end end,
+        function() fill[TAIL] = ". Whisper me!" end,
+        function() for _, p in ipairs(parts) do p.price = "" end end,
+    }) do
+        if #whole() > O.MAX then less() end
+    end
     while #parts > 1 and #whole() > O.MAX do parts[#parts] = nil end
-    -- my recipe list as a link anybody can click, where it still fits
+    -- every service names its things in turn, as long as they fit
+    local function name(most)
+        local grew = true
+        while grew do
+            grew = false
+            for _, p in ipairs(parts) do
+                if p.n < math.min(#p.on, most) and not p.full then
+                    p.n = p.n + 1
+                    if #whole() > O.MAX then p.n = p.n - 1; p.full = true else grew = true end
+                end
+            end
+        end
+    end
+    -- One thing of each, then my recipe lists as links anybody can click, then the
+    -- rest. A link is long: put in first, it took the room of the services after it.
+    name(1)
     if E.P.link and not noLink then
         for _, p in ipairs(parts) do
             p.link = S.links[p.code]
             if p.link and #whole() > O.MAX then p.link = nil end
         end
     end
-    -- every service names its things in turn, as long as they fit
-    local grew = true
-    while grew do
-        grew = false
-        for _, p in ipairs(parts) do
-            if p.n < #p.on and not p.full then
-                p.n = p.n + 1
-                if #whole() > O.MAX then p.n = p.n - 1; p.full = true else grew = true end
-            end
-        end
-    end
+    name(math.huge)
     return whole(), fill
 end
 

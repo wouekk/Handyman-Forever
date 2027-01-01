@@ -1,5 +1,12 @@
 # Handyman changelog
 
+## 0.31.1 - 2027-01-01
+Your offer text names all your services.
+
+- With several professions the links to your recipe lists took most of the room, so the last services stood there without a single item, or fell out of the line. Now every service gets its turn before the links do.
+- When the line is still too long, your skill numbers, "your mats" and the prices go first. A service only stays out when there is no room even for its name.
+- Professions and camp stations still go in Trade, and portals, summons, food and lockpicking in Services where there is one. Those are two lines, because Blizzard wants them in their own channels.
+
 ## 0.31.0 - 2027-01-01
 Camp stations: the Loom, the Arcane Salvager and the rest.
 
