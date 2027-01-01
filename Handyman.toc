@@ -2,7 +2,7 @@
 ## Title: |cfff0c869Handy|rman
 ## Notes: A live market for player services: see who enchants, crafts, picks locks or opens portals and for how much, request services, bid lower, and earn a badge.
 ## Author: Marcin W
-## Version: 0.31.1
+## Version: 0.31.2
 ## OptionalDeps: EllesmereUI, OpenMap
 ## SavedVariables: HandymanDB
 ## IconTexture: Interface\AddOns\Handyman\Media\Icon

@@ -240,6 +240,37 @@ local function hits(words, text, whisper)
     return out
 end
 
+-- Somebody who gives it away wants nothing: "FREE food, water and portals", "portals for free".
+-- i: the word that names the service. "LF free port", "any mage giving free water?" still ask.
+local GIVE = set("give gives giving have has got doing do offering offer")
+local function asksBefore(words, i)
+    for j = 1, i - 1 do if ASK[words[j]] then return true end end
+    return false
+end
+local function denied(words, i)          -- "don't buy portals", "stop paying", "no gold needed"
+    local prev, before = words[i - 1] or "", words[i - 2] or ""
+    if prev == "not" or prev == "dont" or prev == "never" or prev == "stop" or prev == "no" or prev == "t" and before == "don" then return true end
+    return (words[i] == "needed" or words[i] == "wanted") and (before == "no" or words[i - 3] == "no")
+end
+local function gives(words, i)
+    local nxt = words[i + 1] or ""
+    local last = words[#words]
+    if nxt == "needed" or nxt == "wanted" or last == "pls" or last == "plz" or last == "please" then return false end
+    local j = i - 1
+    while words[j] and (words[j] == "and" or words[j] == "or" or words[j] == "mage" or words[j] == "instant" or MEAL[words[j]] or serviceWord(words[j])) do j = j - 1 end
+    if words[j] ~= "free" then
+        if nxt ~= "for" or words[i + 2] ~= "free" then return false end
+        for k = 1, i - 1 do if ASK[words[k]] or BUY[words[k]] and not denied(words, k) then return false end end
+        return true
+    end
+    j = j - 1
+    while words[j] and LEAD_A[words[j]] and words[j] ~= "for" do j = j - 1 end
+    local w, before = words[j] or "", words[j - 1] or ""
+    if w == "for" then return before ~= "looking" end                 -- "whisper me for free port"
+    if GIVE[w] then return not asksBefore(words, j) end
+    return not (w == "get" or w == "me" or w == "us" or BUY[w] and not denied(words, j))
+end
+
 -- What the word at i says about who wants what: "buy", "sell" or nil
 local function sideOf(words, i)
     local w, nxt = words[i], words[i + 1] or ""
@@ -251,6 +282,10 @@ local function sideOf(words, i)
     if w == "pay" and (nxt == "what" or nxt == "me") then return nil end
     -- "Anyone need a port?" has one to sell, and so has "whisper me if you need a port"
     local prev = words[i - 1] or ""
+    if BUY[w] and denied(words, i) then return nil end
+    if w == "need" and (nxt == "nothing" or nxt == "anything") then return "sell" end
+    if (prev == "who" or prev == "whoever") and (w == "need" or w == "needs" or w == "want" or w == "wants") then return "sell" end
+    if w == "giving" and nxt ~= "me" and not asksBefore(words, i) then return "sell" end
     if (prev == "you" or prev == "u" or prev == "ya") and (w == "need" or w == "want" or w == "wanted") then return "sell" end
     if (w == "need" or w == "needs" or w == "needing" or w == "want") and (prev == "anyone" or prev == "anybody" or prev == "someone") then return "sell" end
     return SELL[w] and "sell" or BUY[w] and "buy" or nil
@@ -300,6 +335,9 @@ function R.Classify(raw)
         end
         if not h then return nil end
     end
+    for _, f in ipairs(found) do
+        if gives(words, f.at) and (f.code == h.code or side(h.at) ~= "buy") then return "sell", f.code, craft, recipe end
+    end
     local what = side(h.at)
     if what == "buy" then
         for _, f in ipairs(found) do        -- "Need a port? WTS portals"
@@ -308,7 +346,7 @@ function R.Classify(raw)
     elseif not what then
         local asks = false
         for j = 1, #words do if ASK[words[j]] and (j < h.at or not low:find(" tips ", 1, true)) then asks = asks or j end end
-        local mine = low:find(" your mats ", 1, true) or low:find(" ur mats ", 1, true) or words[h.at - 1] == "free"
+        local mine = low:find(" your mats ", 1, true) or low:find(" ur mats ", 1, true)
             or low:find(" for tips ", 1, true) or low:find(" tips welcome ", 1, true)
             or words[h.at + 1] == "here" and not (asks and asks < h.at)
         what = mine and "sell" or asks and "buy" or nil
@@ -451,6 +489,21 @@ function R.ServiceIn(text)
     end
 end
 
+-- A whisper that is an offer itself, not a wish: "FREE food, water and portals at the square,
+-- whisper me". Short ones and questions count as a wish, "are you selling portals" too.
+local OFFER_LONG = 8
+local function isOffer(text)
+    if text:find("?", 1, true) or R.Classify(text) ~= "sell" then return false end
+    local words = split((strip(text, true)))
+    if #words < OFFER_LONG then return false end
+    for i, w in ipairs(words) do
+        local nxt = words[i + 1] or ""
+        if (w == "you" or w == "u" or w == "ya") and (nxt == "are" or nxt == "re" or nxt == "still" or nxt == "have" or nxt == "do" or SELL[nxt]) then return false end
+        if (nxt == "you" or nxt == "u" or nxt == "ya") and (w == "can" or w == "could" or w == "would" or w == "will" or w == "do" or w == "are" or w == "r") then return false end
+    end
+    return true
+end
+
 local function classOf(guid)
     guid = E.Str(guid)
     if not guid then return nil end
@@ -538,7 +591,8 @@ function R.Whispered(text, sender, guid)
     local key
     key, text, sender = from(text, sender)
     if not key then return end
-    local code, asks = R.ServiceIn(text)
+    local offer, code, asks = isOffer(text), nil, nil
+    if not offer then code, asks = R.ServiceIn(text) end
     local working = false
     for _, job in ipairs(E.char.jobs) do
         if job.key == key then
@@ -555,6 +609,7 @@ function R.Whispered(text, sender, guid)
         if code and asks and not E.Jobs.Find(key, code) then add(text, sender, guid, code, true) end
         return
     end
+    if offer then return end
     local listed
     for id, row in pairs(R.wanted) do
         if row.key == key then

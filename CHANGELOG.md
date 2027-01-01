@@ -1,5 +1,9 @@
 # Handyman changelog
 
+## 0.31.2 - 2027-01-01
+- Players who give their services away, such as "FREE food, water and portals, whisper me", no longer pop up as customers or get invited, in chat or by whisper. Players who ask for a free portal still do.
+- "Don't pay for summons" and "no gold needed" are no longer read as a request.
+
 ## 0.31.1 - 2027-01-01
 Your offer text names all your services.
 
